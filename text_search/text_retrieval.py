@@ -31,7 +31,10 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # Hard-coded paths (edit these later)
 # ---------------------------------------------------------------------------
-SCIDIS = "/mnt/netstore1_home/behrooz.mansouri/SciDis"
+# Data and output roots. Change them for every script at once with environment variables:
+#   export SCIDIS_ROOT=/path/to/SciDis        (where the queries, qrels and corpus live)
+#   export TEXT_OUT_ROOT=/path/to/outputs     (where runs, models and caches are written)
+SCIDIS = os.environ.get("SCIDIS_ROOT", "/mnt/netstore1_home/behrooz.mansouri/SciDis")
 TEXTGEN = f"{SCIDIS}/textGen/paragraph_query_output"
 
 CORPUS_DIRS = [
@@ -44,7 +47,7 @@ QRELS = f"{TEXTGEN}/Test_paragraph_qrels.INSTRUCTOR_ONLY.tsv"
 MODEL = "all-mpnet-base-v2"
 
 # Outputs go to YOUR netstore space (the professor's folders may not be writable).
-OUT_ROOT = os.path.expanduser("~/netstore1/text_retrieval")
+OUT_ROOT = os.path.expanduser(os.environ.get("TEXT_OUT_ROOT", "~/netstore1/text_retrieval"))
 OUTPUT = f"{OUT_ROOT}/runs/pretrained_test.trec"
 CACHE_DIR = f"{OUT_ROOT}/embedding_cache"
 
@@ -65,6 +68,8 @@ from tqdm import tqdm
 
 TEXT_KEYS = ("text", "paragraph", "content", "body", "contents")
 ID_KEYS = ("id", "uid", "paragraph_uid", "paragraph_id", "doc_id", "pid")
+MAX_FIG_REFS = 5                      # referencing paragraphs kept per figure (caption goes first)
+FIG_IDS, FIG_IDS_WITH_REFS = set(), set()   # filled while reading figure files
 
 
 def iter_paragraphs(data):
@@ -80,13 +85,27 @@ def iter_paragraphs(data):
     """
     if isinstance(data, dict) and isinstance(data.get("figures"), list):
         # Per-paper figure file (25_0X/figures/*.json): one document per figure,
-        # id = image_id (e.g. "2504.00082_1", the id the figure qrels use),
-        # text = caption (+ sub-caption for sub-figures).
+        #   id   = image_id (e.g. "2504.00082_1", the id the figure qrels use)
+        #   text = caption (+ sub-caption) + the paper's referencing paragraphs for
+        #          that figure, taken from the file's "figure_references"
+        #          ({"Figure 1": [paragraph, ...]}), at most MAX_FIG_REFS of them.
+        # Figures without an image_id (no image on disk) are skipped.
+        refs_by_fig = data.get("figure_references") or {}
         for fig in data["figures"]:
             if not isinstance(fig, dict) or not fig.get("image_id"):
                 continue
-            parts = [fig.get("caption") or "", fig.get("sub_caption") or ""]
-            yield str(fig["image_id"]), " ".join(p.strip() for p in parts if p and p.strip())
+            head = " ".join(p.strip() for p in [fig.get("caption") or "", fig.get("sub_caption") or ""]
+                            if p and p.strip())
+            refs = []
+            if fig.get("figure_id") is not None:
+                for r in refs_by_fig.get(f"Figure {fig['figure_id']}", []) or []:
+                    r = (r or "").strip()
+                    if r and r not in refs:
+                        refs.append(r)
+            FIG_IDS.add(str(fig["image_id"]))
+            if refs:
+                FIG_IDS_WITH_REFS.add(str(fig["image_id"]))
+            yield str(fig["image_id"]), "\n\n".join([head] + refs[:MAX_FIG_REFS]).strip()
     elif isinstance(data, dict) and "paragraphs" in data:
         yield from data["paragraphs"].items()
     elif isinstance(data, dict):
@@ -127,8 +146,10 @@ def read_corpus(sources, min_chars):
         else:
             raise SystemExit(f"[ERROR] Corpus source not found: {src}")
 
-    ids, texts, seen = [], [], set()
-    skipped_short = dupes = bad_files = empty = 0
+    ids, texts, seen = [], [], {}
+    skipped_short = dupes = bad_files = 0
+    FIG_IDS.clear()
+    FIG_IDS_WITH_REFS.clear()
     for f in tqdm(files, desc="Reading corpus"):
         try:
             with open(f, encoding="utf-8") as fh:
@@ -140,21 +161,26 @@ def read_corpus(sources, min_chars):
         for pid, text in iter_paragraphs(data):
             text = (text or "").strip()
             if pid in seen:
+                # same id seen in another file: keep the LONGER text (e.g. the version
+                # of a figure that has reference paragraphs)
                 dupes += 1
+                if len(text) > len(texts[seen[pid]]):
+                    texts[seen[pid]] = text
                 continue
-            if not text:
-                empty += 1
             if len(text) < min_chars:
                 skipped_short += 1
                 continue
-            seen.add(pid)
+            seen[pid] = len(ids)
             ids.append(pid)
             texts.append(text)
     if not ids:
         raise SystemExit("[ERROR] No paragraphs found. Check the corpus path and its JSON format.")
     print(f"Corpus: {len(ids)} paragraphs from {len(files) - bad_files} file(s) "
-          f"({empty} with empty text, {skipped_short} shorter than {min_chars} chars skipped, {dupes} duplicate ids skipped, "
+          f"({skipped_short} shorter than {min_chars} chars skipped, {dupes} duplicate ids merged, "
           f"{bad_files} unreadable files).")
+    if FIG_IDS:
+        print(f"Figures: {len(FIG_IDS_WITH_REFS)}/{len(FIG_IDS)} have reference paragraphs "
+              f"(caption + up to {MAX_FIG_REFS} references each).")
     return ids, texts
 
 

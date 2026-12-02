@@ -53,9 +53,12 @@ import re
 from tqdm import tqdm
 
 # ================================================================ paths / setup
-SCIDIS = "/mnt/netstore1_home/behrooz.mansouri/SciDis"
+# Data and output roots. Change them for every script at once with environment variables:
+#   export SCIDIS_ROOT=/path/to/SciDis        (where the queries, qrels and corpus live)
+#   export TEXT_OUT_ROOT=/path/to/outputs     (where runs, models and caches are written)
+SCIDIS = os.environ.get("SCIDIS_ROOT", "/mnt/netstore1_home/behrooz.mansouri/SciDis")
 # Outputs go to YOUR netstore space (the shared SciDis folders may not be writable).
-OUT_ROOT = os.path.expanduser("~/netstore1/text_retrieval")
+OUT_ROOT = os.path.expanduser(os.environ.get("TEXT_OUT_ROOT", "~/netstore1/text_retrieval"))
 CACHE_DIR = f"{OUT_ROOT}/embedding_cache"
 
 from sentence_transformers import (SentenceTransformer, SentenceTransformerTrainer,
@@ -593,6 +596,12 @@ def main():
                    help="paragraph: textGen data + paragraph corpus; "
                         "figure: figureGen data + 25_0X/figures JSONs (caption + references)")
     p.add_argument("--corpus", nargs="+", default=None, help="Override the task's corpus")
+    p.add_argument("--data_dir", default=None,
+                   help="Folder with Train/Val/Test.json and the qrels (default: the task's folder)")
+    for split in ("train", "val", "test"):
+        p.add_argument(f"--{split}_json", default=None, help=f"Override the {split.capitalize()} question file")
+    for split in ("train", "val"):
+        p.add_argument(f"--{split}_qrels", default=None, help=f"Override the {split.capitalize()} qrels file")
     p.add_argument("--test_qrels", default=None,
                    help="Override the Test qrels file (default: Test_<task>_qrels.tsv in the task folder)")
     p.add_argument("--base_model", default="sentence-transformers/all-mpnet-base-v2")
@@ -622,11 +631,17 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Using device: {device}")
 
+    if args.data_dir:
+        TASKS[args.task]["data"] = os.path.expanduser(args.data_dir)
     paths = task_paths(args.task)
     if args.corpus:
         paths["corpus"] = args.corpus
-    if args.test_qrels:
-        paths["test_qrels"] = os.path.expanduser(args.test_qrels)
+    for k in ("train_json", "val_json", "test_json", "train_qrels", "val_qrels", "test_qrels"):
+        if getattr(args, k):
+            paths[k] = os.path.expanduser(getattr(args, k))
+    print("Data files:")
+    for k in ("train_json", "train_qrels", "val_json", "val_qrels", "test_json", "test_qrels"):
+        print(f"  {k:<12} {paths[k]}")
     out_dir = Path(os.path.expanduser(args.out_dir or f"{OUT_ROOT}/full_ranking/{args.task}"))
     model_out = out_dir / "best_sbert_model"
     if (model_out / "config.json").exists():
