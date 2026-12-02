@@ -1,60 +1,55 @@
 """
 ColQwen2.5 Retrieval (Finetuned) -> TREC-format run file.
 
-Runs the base ColQwen2.5 model plus an optional fine-tuned LoRA/QLoRA adapter
-(as produced by train_colqwen_qlora.py). Omit --lora_adapter to run the base
-pretrained model only.
+Runs the base ColQwen2.5 model plus an optional fine-tuned adapter (as produced
+by train_colqwen_qlora.py). Omit --lora_adapter to run the pretrained model.
 
-Requires eval_utils.py to be present in the same directory.
+Requires eval_utils.py and colqwen_utils.py in the same directory.
 
-Given:
-  - a directory of images (e.g. 100K figures)
-  - a JSON file of queries (list of dicts with at least "query_id" and "query")
-
-Produces a standard TREC run file:
-  query_id Q0 doc_id rank score run_tag
-
-doc_id = canonical id from eval_utils.canonical_doc_items (the filename stem,
-or the subfolder path joined with '_' if images live in subfolders).
+Given a directory of images (e.g. 100K figures) and a queries JSON, writes a
+standard TREC run file:  query_id Q0 doc_id rank score run_tag
 
 Streams images in batches, scoring each batch against all (already-encoded)
-queries and keeping a running top-K heap per query, so memory stays bounded
-regardless of corpus size.
+queries and merging into a running top-K with tensor ops (no per-pair Python
+loop), so memory stays bounded and the scan is not CPU-bound.
 
-Changes vs. previous version:
-  - a failed batch now STOPS the run by default (after checkpointing) instead of
-    being silently skipped; pass --skip_failed_batches to tolerate failures,
-    and the total is reported at the end either way
-  - pixel_values cast to bf16 (matches training)
-  - 4-bit path now loads non-quantized modules in bf16 too
-  - adapter diagnostics printed after loading
-  - FIX: a fine-tuned adapter is loaded directly (base + that adapter), instead of
-    being stacked on v0.2 where it silently replaced the pretrained adapter
-  - default --output / --run_tag derived from the configuration, so base /
-    fine-tuned / bf16 / 4-bit runs never overwrite each other
-  - checkpoints record the run configuration and refuse to resume a different one
-  - qrels doc_id coverage check before the long scan
+Changes vs. the previous version:
+  - QUERY PREFIX: --query_prefix, defaulting to the value the adapter was
+    trained with (best_adapter/retrieval_config.json), else "Query: ". Printed
+    at start and recorded in the checkpoint config.
+  - vectorised streaming top-k (colqwen_utils.RunningTopK) replaces the
+    per-(query, doc) heap pushes; checkpoints use the new format and refuse to
+    resume an old-format checkpoint
+  - transparent PNGs are composited on white (eval_utils.safe_open_image)
 
-Checkpointing: heap state + last completed batch index are saved every
---checkpoint_every batches. On a crash, re-run the same command and the
-script resumes automatically from the last checkpoint.
+MULTI-GPU: launch with torchrun and every GPU scans a strided 1/N shard of the
+corpus (each rank keeps its own checkpoint); rank 0 merges the top-k lists,
+writes the TREC file and evaluates. Plain `python` still works (1 GPU).
+    torchrun --standalone --nproc_per_node=4 colqwen_retrieval_finetuned.py ...
+
+Checkpointing: top-k state + last completed batch index are saved every
+--checkpoint_every batches; re-run the same command (same number of GPUs) to resume.
 
 Usage:
     python colqwen_retrieval_finetuned.py \
         --query_json /path/to/Test.json \
-        --image_dir  /path/to/figures/images \
-        --lora_adapter colqwen_qlora_run/best_adapter \
-        --quantize_inference \
+        --image_dir  /dir/25_03/figures/images /dir/25_04/figures/images /dir/25_05/figures/images \
+        (omit --image_dir to use the three SciDis folders hard-coded as defaults)\
+        --lora_adapter colqwen_run/best_adapter \
         --qrels /path/to/Test_figure_qrels.tsv
+    (add --quantize_inference only if the adapter was trained with --quantize)
 """
 
 import argparse
-import heapq
+import builtins
 import os
 import sys
+import time
 from pathlib import Path
 
 import torch
+import torch.distributed as dist
+from torch.utils.data import DataLoader
 from colpali_engine.models import ColQwen2_5, ColQwen2_5_Processor
 
 from eval_utils import (
@@ -66,14 +61,51 @@ from eval_utils import (
     safe_open_image,
     report_qrels_coverage,
 )
+from colqwen_utils import (
+    DEFAULT_QUERY_PREFIX,
+    RunningTopK,
+    apply_query_prefix,
+    cleanup_distributed,
+    encode_queries,
+    load_retrieval_config,
+    prepare_inputs,
+    setup_distributed,
+)
+
+CKPT_FORMAT = "topk_v2"
 
 
-# ---------------------------------------------------------------------------
-# Diagnostics
-# ---------------------------------------------------------------------------
+class ShardCollator:
+    """
+    Runs inside DataLoader worker processes: decodes the images for one batch
+    of corpus indices and builds the model inputs, so CPU work (decoding big
+    PNGs from network storage, resizing, normalising) overlaps GPU compute
+    instead of stalling it.
+    """
+
+    def __init__(self, processor, doc_items):
+        self.processor = processor
+        self.doc_items = doc_items
+
+    def __call__(self, indices):
+        pil, ok, failed = [], [], 0
+        for gi in indices:
+            img = safe_open_image(self.doc_items[gi][1])
+            if img is None:
+                failed += 1
+            else:
+                pil.append(img)
+                ok.append(gi)
+        inputs, error = None, None
+        if pil:
+            try:
+                inputs = self.processor.process_images(pil)
+            except Exception as e:  # noqa: BLE001
+                error = repr(e)
+        return {"idx": ok, "inputs": inputs, "failed": failed, "error": error}
+
 
 def describe_adapters(model, label):
-    """Print which PEFT adapters are attached and active on `model`."""
     print(f"[ADAPTERS] {label}: model type = {type(model).__name__}")
     cfg = getattr(model, "peft_config", None)
     if not cfg:
@@ -92,69 +124,34 @@ def describe_adapters(model, label):
 
 
 # ---------------------------------------------------------------------------
-# Query encoding
-# ---------------------------------------------------------------------------
-
-def encode_queries(model, processor, queries_dict, device, batch_size=16):
-    qids  = list(queries_dict.keys())
-    texts = list(queries_dict.values())
-    all_embeddings = []
-    for i in range(0, len(texts), batch_size):
-        batch_texts = texts[i : i + batch_size]
-        inputs = processor.process_queries(batch_texts).to(device)
-        with torch.no_grad():
-            emb = model(**inputs)   # ColQwen2_5 returns the embedding tensor directly
-        all_embeddings.append(emb.cpu())
-    max_len = max(e.shape[1] for e in all_embeddings)
-    dim = all_embeddings[0].shape[2]
-    padded = []
-    for e in all_embeddings:
-        if e.shape[1] < max_len:
-            pad = torch.zeros(e.shape[0], max_len - e.shape[1], dim, dtype=e.dtype)
-            e = torch.cat([e, pad], dim=1)
-        padded.append(e)
-    return qids, torch.cat(padded, dim=0)
-
-
-# ---------------------------------------------------------------------------
 # Checkpointing
 # ---------------------------------------------------------------------------
 
 def ckpt_path(output_trec):
-    # splitext (not .replace(".trec", ...)) so an output name without ".trec"
-    # can never make the checkpoint overwrite the run file itself.
     root, _ = os.path.splitext(output_trec)
     return root + "_ckpt.pt"
 
 
-def save_checkpoint(path, heaps, last_batch_idx, run_config, stats):
-    """Save heap state, the index of the last COMPLETED batch, and what produced them."""
-    torch.save(
-        {"heaps": heaps, "last_batch_idx": last_batch_idx, "run_config": run_config, "stats": stats},
-        path,
-    )
+def save_checkpoint(path, topk, last_batch_idx, run_config, stats):
+    torch.save({"topk": topk.state(), "last_batch_idx": last_batch_idx,
+                "run_config": run_config, "stats": stats}, path)
 
 
 def load_checkpoint(path, run_config):
-    """Returns (heaps, last_batch_idx, stats) or (None, -1, None) if no checkpoint exists."""
+    """Returns (topk_state, last_batch_idx, stats) or (None, -1, None)."""
     if not os.path.exists(path):
         return None, -1, None
     print(f"Found checkpoint: {path}")
     data = torch.load(path, map_location="cpu", weights_only=False)
-    saved_config = data.get("run_config")
-    if saved_config != run_config:
+    if data.get("run_config") != run_config:
         raise SystemExit(
-            "[ERROR] This checkpoint was written by a DIFFERENT configuration, so resuming "
-            "would mix two models' results.\n"
-            f"  checkpoint config: {saved_config}\n"
+            "[ERROR] This checkpoint was written by a DIFFERENT configuration (or an older "
+            "checkpoint format), so resuming would mix results.\n"
+            f"  checkpoint config: {data.get('run_config')}\n"
             f"  current config   : {run_config}\n"
-            f"Delete {path} or use a different --output."
-        )
-    heaps = data["heaps"]
-    last_batch_idx = data["last_batch_idx"]
-    n_docs = sum(len(h) for h in heaps.values())
-    print(f"  Resuming: {n_docs} heap entries, last completed batch {last_batch_idx}")
-    return heaps, last_batch_idx, data.get("stats")
+            f"Delete {path} or use a different --output.")
+    print(f"  Resuming after batch {data['last_batch_idx']}")
+    return data["topk"], data["last_batch_idx"], data.get("stats")
 
 
 # ---------------------------------------------------------------------------
@@ -163,60 +160,53 @@ def load_checkpoint(path, run_config):
 
 def main():
     parser = argparse.ArgumentParser(description="ColQwen2.5 retrieval -> TREC run file")
-    parser.add_argument(
-        "--image_dir",
-        default="/mnt/netstore1_home/adah.holt/figures/images",
-        help="Directory containing the corpus images (searched recursively).",
-    )
-    parser.add_argument("--query_json", required=True,  help="Path to the queries JSON file.")
-    parser.add_argument("--output", default=None,
-                        help="Path to write the TREC run file. Default is derived from the "
-                             "configuration, e.g. run_colqwen_base_bf16.trec.")
+    parser.add_argument("--image_dir", nargs="+", default=[
+    "/mnt/netstore1_home/behrooz.mansouri/SciDis/25_03/figures/images",
+    "/mnt/netstore1_home/behrooz.mansouri/SciDis/25_04/figures/images",
+    "/mnt/netstore1_home/behrooz.mansouri/SciDis/25_05/figures/images",
+],
+                        help="One or more image directories (all are indexed into ONE corpus).")
+    parser.add_argument("--query_json", required=True)
+    parser.add_argument("--output", default=None)
     parser.add_argument("--model_name", default="vidore/colqwen2.5-v0.2")
-    parser.add_argument(
-        "--lora_adapter",
-        default=None,
-        help="Path to a fine-tuned LoRA adapter directory (e.g. colqwen_qlora_run/best_adapter). "
-             "If omitted, runs the base pretrained model.",
-    )
-    parser.add_argument(
-        "--quantize_inference",
-        action="store_true",
-        help="Load the base model in 4-bit for inference. This MATCHES the QLoRA training "
-             "conditions; compare fine-tuned vs. base under the same setting.",
-    )
-    parser.add_argument("--image_batch_size", type=int, default=4)
+    parser.add_argument("--lora_adapter", default=None,
+                        help="Fine-tuned adapter directory (e.g. colqwen_run/best_adapter).")
+    parser.add_argument("--query_prefix", default=None,
+                        help='Query prefix. Default: the one stored with the adapter '
+                             '(retrieval_config.json), else "Query: ". Must equal the training value. '
+                             'Pass "" explicitly for no prefix.')
+    parser.add_argument("--quantize_inference", action="store_true",
+                        help="Load in 4-bit. Only use to match an adapter trained with --quantize.")
+    parser.add_argument("--image_batch_size", type=int, default=8,
+                        help="Images per forward pass (per GPU). Lower if you run out of memory.")
+    parser.add_argument("--num_workers", type=int, default=4,
+                        help="CPU worker processes per GPU for image decoding/preprocessing.")
     parser.add_argument("--query_batch_size", type=int, default=16)
-    parser.add_argument("--top_k",            type=int, default=100)
-    parser.add_argument("--run_tag",          default=None,
-                        help="Run tag written into the TREC file. Default derived from the configuration.")
-    parser.add_argument(
-        "--checkpoint_every", type=int, default=500,
-        help="Save a heap checkpoint every N batches (default 500 ≈ 2000 images at batch_size=4). "
-             "Re-run the same command after a crash to resume automatically.",
-    )
-    parser.add_argument(
-        "--skip_failed_batches", action="store_true",
-        help="Skip batches that raise an error instead of stopping. Skipped images can never "
-             "be retrieved, which lowers metrics -- the total is reported at the end.",
-    )
-    parser.add_argument(
-        "--qrels",
-        default=None,
-        help="Optional qrels TSV file. If given, doc_id coverage is checked up front and "
-             "nDCG@10/MRR/Recall@10 are computed against the generated run at the end.",
-    )
-    parser.add_argument(
-        "--device",
-        default=None,
-        help="Explicit device, e.g. 'cuda:0'. Default: auto-selected via device_map='auto'.",
-    )
+    parser.add_argument("--top_k", type=int, default=100)
+    parser.add_argument("--run_tag", default=None)
+    parser.add_argument("--checkpoint_every", type=int, default=500)
+    parser.add_argument("--skip_failed_batches", action="store_true")
+    parser.add_argument("--qrels", default=None)
+    parser.add_argument("--device", default=None)
     args = parser.parse_args()
 
-    # ------------------------------------------------------------------ naming
-    adapter_tag = (
-        "_".join(Path(args.lora_adapter).resolve().parts[-2:]) if args.lora_adapter else "base"
-    )
+    rank, world, local_rank = setup_distributed()
+    if rank != 0:                        # only rank 0 prints (errors/tracebacks still show)
+        builtins.print = lambda *a, **k: None
+    print(f"Running on {world} GPU(s).")
+
+    # ------------------------------------------------------------------ naming / config
+    saved_cfg = load_retrieval_config(args.lora_adapter)
+    if args.query_prefix is None:
+        args.query_prefix = saved_cfg.get("query_prefix", DEFAULT_QUERY_PREFIX)
+        src = "adapter's retrieval_config.json" if "query_prefix" in saved_cfg else "default"
+        print(f"Query prefix not given; using {args.query_prefix!r} ({src}).")
+    elif "query_prefix" in saved_cfg and saved_cfg["query_prefix"] != args.query_prefix:
+        print(f"[WARN] --query_prefix {args.query_prefix!r} differs from the prefix this adapter "
+              f"was trained with ({saved_cfg['query_prefix']!r}).")
+
+    adapter_tag = ("_".join(Path(args.lora_adapter).resolve().parts[-2:])
+                   if args.lora_adapter else "base")
     precision_tag = "4bit" if args.quantize_inference else "bf16"
     if args.output is None:
         args.output = f"run_colqwen_{adapter_tag}_{precision_tag}.trec"
@@ -225,30 +215,30 @@ def main():
     print(f"Output run file: {args.output}  (run_tag={args.run_tag})")
 
     run_config = {
+        "format": CKPT_FORMAT,
         "model_name": args.model_name,
         "lora_adapter": os.path.abspath(args.lora_adapter) if args.lora_adapter else None,
         "quantize_inference": args.quantize_inference,
-        "image_dir": os.path.abspath(args.image_dir),
+        "query_prefix": args.query_prefix,
+        "image_dir": [os.path.abspath(d) for d in args.image_dir],
         "query_json": os.path.abspath(args.query_json),
         "image_batch_size": args.image_batch_size,
         "top_k": args.top_k,
+        "rank": rank,
+        "world": world,
     }
 
-    if args.lora_adapter and not args.quantize_inference:
-        print("[NOTE] The adapter was trained against 4-bit weights but is being applied to bf16 "
+    if args.lora_adapter and saved_cfg.get("trained_quantized") and not args.quantize_inference:
+        print("[NOTE] This adapter was trained against 4-bit weights but is being applied to bf16 "
               "weights. Also run with --quantize_inference for a matched comparison.")
 
     # ------------------------------------------------------------------ model
-    # A fine-tuned adapter folder is a complete ColQwen checkpoint in the same
-    # format as vidore/colqwen2.5-v0.2 itself: an adapter_config.json pointing at
-    # vidore/colqwen2.5-base plus the LoRA weights. Loading it directly gives
-    # base + YOUR adapter, which is exactly what training optimised.
-    # (The previous version loaded v0.2 and then stacked the fine-tuned adapter
-    # on top with PeftModel; both adapters are named "default", so one silently
-    # replaced the other.)
     load_source = args.lora_adapter if args.lora_adapter else args.model_name
     print(f"Loading model: {load_source} ({precision_tag})")
-    device_map = {"": torch.device(args.device).index or 0} if args.device else "auto"
+    if world > 1:
+        device_map = {"": local_rank}
+    else:
+        device_map = {"": torch.device(args.device).index or 0} if args.device else "auto"
     load_kwargs = {"torch_dtype": torch.bfloat16, "device_map": device_map}
     if args.quantize_inference:
         from transformers import BitsAndBytesConfig
@@ -257,8 +247,6 @@ def main():
             bnb_4bit_quant_type="nf4",
             bnb_4bit_compute_dtype=torch.bfloat16,
             bnb_4bit_use_double_quant=True,
-            # Keep the ColBERT projection head in full precision; if quantized
-            # its weight.dtype becomes uint8 and subsequent casts can crash.
             llm_int8_skip_modules=["custom_text_proj"],
         )
     model = ColQwen2_5.from_pretrained(load_source, **load_kwargs)
@@ -268,20 +256,17 @@ def main():
               "not a retriever. Check --model_name / --lora_adapter.")
 
     model.eval()
-    processor = ColQwen2_5_Processor.from_pretrained(
-        args.lora_adapter if args.lora_adapter else args.model_name
-    )
+    processor = ColQwen2_5_Processor.from_pretrained(load_source)
+    apply_query_prefix(processor, args.query_prefix)
 
-    # Handles device_map="auto" multi-GPU splits without hardcoding cuda:0.
     input_device = next(model.parameters()).device
     print(f"Model input device: {input_device}")
 
-    # ------------------------------------------------------------------ queries
+    # ------------------------------------------------------------------ queries / images
     print("Loading queries...")
     queries = load_queries(args.query_json)
     print(f"  {len(queries)} queries loaded.")
 
-    # ------------------------------------------------------------------ images
     print("Indexing images...")
     image_paths = find_images(args.image_dir)
     doc_items = canonical_doc_items(args.image_dir, image_paths)
@@ -293,93 +278,95 @@ def main():
         report_qrels_coverage(qrels, [d for d, _ in doc_items], label="test qrels vs. corpus ids")
 
     print("Encoding queries...")
-    qids, query_embeddings = encode_queries(
-        model, processor, queries, input_device, batch_size=args.query_batch_size
-    )
-    query_embeddings_gpu = query_embeddings.to(input_device)
+    qids = list(queries.keys())
+    query_embeddings = encode_queries(model, processor, [queries[q] for q in qids],
+                                      input_device, batch_size=args.query_batch_size)
+    query_embeddings_gpu = query_embeddings.to(input_device, torch.bfloat16)
 
     # ------------------------------------------------------------------ checkpoint
     ckpt_file = ckpt_path(args.output)
-    saved_heaps, last_batch_idx, saved_stats = load_checkpoint(ckpt_file, run_config)
-
-    if saved_heaps is not None:
-        heaps = {qid: list(saved_heaps.get(qid, [])) for qid in qids}
-        for qid in qids:
-            heapq.heapify(heaps[qid])
-        start_batch = last_batch_idx + 1
-        print(f"  Skipping batches 0–{last_batch_idx}, resuming from batch {start_batch}.")
-    else:
-        heaps = {qid: [] for qid in qids}
-        start_batch = 0
-
+    if world > 1:
+        ckpt_file = ckpt_file.replace("_ckpt.pt", f"_ckpt_rank{rank}of{world}.pt")
+    saved_state, last_batch_idx, saved_stats = load_checkpoint(ckpt_file, run_config)
+    topk = RunningTopK(len(qids), args.top_k, state=saved_state)
+    start_batch = last_batch_idx + 1
     stats = saved_stats or {"failed_images": 0, "skipped_batches": 0, "skipped_batch_images": 0}
 
     # ------------------------------------------------------------------ encode + score
     batch_size = args.image_batch_size
-    n_batches  = (len(doc_items) + batch_size - 1) // batch_size
+    my_idx = list(range(rank, len(doc_items), world))        # this GPU's strided shard of the corpus
+    n_batches = (len(my_idx) + batch_size - 1) // batch_size
     batches_since_ckpt = 0
 
-    for b in range(start_batch, n_batches):
-        batch_items = doc_items[b * batch_size : (b + 1) * batch_size]
-        pil_images, doc_ids = [], []
-        for did, p in batch_items:
-            img = safe_open_image(p)
-            if img is not None:
-                pil_images.append(img)
-                doc_ids.append(did)
-            else:
-                stats["failed_images"] += 1
+    remaining = my_idx[start_batch * batch_size:]            # resume point
+    loader = DataLoader(
+        remaining, batch_size=batch_size, shuffle=False,
+        num_workers=args.num_workers, collate_fn=ShardCollator(processor, doc_items),
+        prefetch_factor=4 if args.num_workers > 0 else None,
+    )
 
-        if pil_images:
+    t_start, seen = time.time(), 0
+    for i, item in enumerate(loader):
+        b = start_batch + i
+        global_idx = item["idx"]
+        stats["failed_images"] += item["failed"]
+        seen += len(global_idx) + item["failed"]
+
+        if global_idx:
             try:
-                inputs_images = processor.process_images(pil_images).to(input_device)
-                if "pixel_values" in inputs_images:
-                    # Match training: the vision encoder runs in bf16.
-                    inputs_images["pixel_values"] = inputs_images["pixel_values"].to(torch.bfloat16)
+                if item["error"] is not None:
+                    raise RuntimeError(item["error"])
+                inputs_images = prepare_inputs(item["inputs"], input_device)
                 with torch.no_grad():
                     image_embeddings = model(**inputs_images)
-
-                scores = processor.score_multi_vector(query_embeddings_gpu, image_embeddings)
-                scores = scores.detach().cpu()
-
-                for qi, qid in enumerate(qids):
-                    heap = heaps[qid]
-                    for di, doc_id in enumerate(doc_ids):
-                        score = scores[qi, di].item()
-                        if len(heap) < args.top_k:
-                            heapq.heappush(heap, (score, doc_id))
-                        elif score > heap[0][0]:
-                            heapq.heapreplace(heap, (score, doc_id))
-
+                    scores = processor.score_multi_vector(query_embeddings_gpu, image_embeddings)
+                topk.update(scores, global_idx)
                 del image_embeddings, inputs_images, scores
 
             except Exception as e:  # noqa: BLE001
+                torch.cuda.empty_cache()
                 if not args.skip_failed_batches:
-                    save_checkpoint(ckpt_file, heaps, b - 1, run_config, stats)
+                    save_checkpoint(ckpt_file, topk, b - 1, run_config, stats)
                     print(f"[ERROR] Batch {b} failed: {e}\n"
                           f"  Checkpoint saved up to batch {b - 1}. Fix the error and re-run "
                           f"the same command to resume, or pass --skip_failed_batches.",
                           file=sys.stderr)
                     raise
                 stats["skipped_batches"] += 1
-                stats["skipped_batch_images"] += len(doc_ids)
+                stats["skipped_batch_images"] += len(global_idx)
                 print(f"[WARN] Skipping batch {b}: {e}", file=sys.stderr)
 
-            finally:
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-
         batches_since_ckpt += 1
-
-        # Periodic checkpoint
         if batches_since_ckpt >= args.checkpoint_every:
-            save_checkpoint(ckpt_file, heaps, b, run_config, stats)
-            images_done = min((b + 1) * batch_size, len(doc_items))
-            print(f"  Checkpoint saved at batch {b} ({images_done}/{len(doc_items)} images)")
+            save_checkpoint(ckpt_file, topk, b, run_config, stats)
+            print(f"  Checkpoint saved at batch {b} "
+                  f"({min((b + 1) * batch_size, len(my_idx))}/{len(my_idx)} images on this GPU)")
             batches_since_ckpt = 0
 
         if (b + 1) % 50 == 0 or (b + 1) == n_batches:
-            print(f"  Processed {min((b + 1) * batch_size, len(doc_items))}/{len(doc_items)} images")
+            done = min((b + 1) * batch_size, len(my_idx))
+            rate = seen / max(1e-9, time.time() - t_start)
+            eta_min = (len(my_idx) - done) / max(1e-9, rate) / 60
+            print(f"  Processed {done}/{len(my_idx)} images (this GPU's shard) | "
+                  f"{rate:.1f} img/s per GPU | ETA {eta_min:.0f} min")
+
+    # ------------------------------------------------------------------ merge shards
+    if world > 1:
+        print("Merging top-k lists from all GPUs...")
+        parts = [None] * world
+        dist.all_gather_object(parts, (topk.scores, topk.ids, stats))
+        merged = RunningTopK(len(qids), args.top_k)
+        for sc, ids, _ in parts:
+            merged.update(sc, ids)
+        topk = merged
+        stats = {k: sum(p[2][k] for p in parts) for k in stats}
+
+    if os.path.exists(ckpt_file):          # each rank removes its own checkpoint
+        os.remove(ckpt_file)
+
+    if rank != 0:
+        cleanup_distributed()
+        return
 
     # ------------------------------------------------------------------ summary
     print("Scan summary:")
@@ -392,28 +379,24 @@ def main():
 
     # ------------------------------------------------------------------ write TREC
     print(f"Writing TREC run file to {args.output} ...")
+    run = {}
     with open(args.output, "w", encoding="utf-8") as f:
-        for qid, heap in heaps.items():
-            ranked = sorted(heap, key=lambda x: x[0], reverse=True)
-            for rank, (score, doc_id) in enumerate(ranked, start=1):
-                f.write(f"{qid} Q0 {doc_id} {rank} {score:.6f} {args.run_tag}\n")
+        for qi, qid in enumerate(qids):
+            ids = topk.ids[qi].tolist()
+            sc = topk.scores[qi].tolist()
+            run[qid] = [doc_items[j][0] for j in ids]
+            for rank_pos, (j, score) in enumerate(zip(ids, sc), start=1):
+                f.write(f"{qid} Q0 {doc_items[j][0]} {rank_pos} {score:.6f} {args.run_tag}\n")
     print("Done.")
-
-    # Clean up checkpoint once TREC file is written successfully
-    if os.path.exists(ckpt_file):
-        os.remove(ckpt_file)
-        print("Checkpoint deleted (run complete).")
 
     # ------------------------------------------------------------------ eval
     if qrels is not None:
         print("Computing metrics against provided qrels...")
-        run = {
-            qid: [d for _, d in sorted(heap, key=lambda x: x[0], reverse=True)]
-            for qid, heap in heaps.items()
-        }
         metrics = evaluate_run(run, qrels, k_list=(10, 100))
         for name, val in metrics.items():
             print(f"  {name}: {val:.4f}")
+
+    cleanup_distributed()
 
 
 if __name__ == "__main__":

@@ -51,6 +51,20 @@ def _pad_extreme_aspect(img):
     return canvas
 
 
+def _to_rgb_on_white(img):
+    """
+    Convert to RGB, compositing any transparency onto WHITE. A plain
+    img.convert("RGB") just drops the alpha channel, so transparent-background
+    plots can end up with black (or arbitrary) backgrounds -- black axes and
+    text on black, i.e. invisible content.
+    """
+    if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
+        rgba = img.convert("RGBA")
+        background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        return Image.alpha_composite(background, rgba).convert("RGB")
+    return img.convert("RGB")
+
+
 def safe_open_image(path, fallback_size=None):
     """
     Open `path` as an RGB PIL Image, tolerating decode failures.
@@ -66,7 +80,7 @@ def safe_open_image(path, fallback_size=None):
     try:
         img = Image.open(path)
         img.load()
-        return _pad_extreme_aspect(img.convert("RGB"))
+        return _pad_extreme_aspect(_to_rgb_on_white(img))
     except Exception as e:
         print(f"[WARN] Failed to load image {path}: {e}")
         if fallback_size is not None:
@@ -78,13 +92,27 @@ def safe_open_image(path, fallback_size=None):
 # Corpus indexing
 # ---------------------------------------------------------------------------
 
+def _as_dirs(image_dir):
+    """Accept one directory or an iterable of directories; return a list of Paths."""
+    if isinstance(image_dir, (str, Path)):
+        return [Path(image_dir)]
+    return [Path(d) for d in image_dir]
+
+
 def find_images(image_dir):
-    """Recursively find image files under image_dir, return sorted list of Paths."""
-    image_dir = Path(image_dir)
-    paths = [
-        p for p in sorted(image_dir.rglob("*"))
-        if p.suffix.lower() in IMAGE_EXTS and p.is_file()
-    ]
+    """
+    Recursively find image files under image_dir (ONE directory or a LIST of
+    directories), return a list of Paths (sorted within each directory, in the
+    order the directories were given).
+    """
+    paths = []
+    for root in _as_dirs(image_dir):
+        if not root.is_dir():
+            raise FileNotFoundError(f"Image directory not found: {root}")
+        found = [p for p in sorted(root.rglob("*"))
+                 if p.suffix.lower() in IMAGE_EXTS and p.is_file()]
+        print(f"  {len(found)} images under {root}")
+        paths.extend(found)
     return paths
 
 
@@ -108,6 +136,11 @@ def filename_to_qrels_id(stem):
 
 def canonical_doc_items(image_dir, image_paths=None):
     """
+    `image_dir` may be one directory or a list of directories (e.g. one per
+    month). Files directly inside a root get the bare stem as doc_id, so ids
+    stay unique across roots as long as stems are (arXiv ids are). Sub-folders
+    are made relative to THEIR OWN root.
+
     Returns a list of (doc_id, Path), EXACTLY ONE entry per physical image
     file -- safe to iterate for a full-corpus scan (no duplicate embedding).
 
@@ -122,9 +155,18 @@ def canonical_doc_items(image_dir, image_paths=None):
     filename stems. If your qrels use plain stems, retrieval run files will
     not match them. Use report_qrels_coverage() to check this.
     """
-    image_dir = Path(image_dir)
+    roots = _as_dirs(image_dir)
     if image_paths is None:
-        image_paths = find_images(image_dir)
+        image_paths = find_images(roots)
+
+    def _root_of(p):
+        for r in roots:
+            try:
+                p.relative_to(r)
+                return r
+            except ValueError:
+                continue
+        raise ValueError(f"{p} is not under any of the image directories {roots}")
 
     items = []
     seen = {}
@@ -133,7 +175,7 @@ def canonical_doc_items(image_dir, image_paths=None):
         stem = p.stem
         doc_id = filename_to_qrels_id(stem)
         if doc_id == stem:
-            rel = p.relative_to(image_dir).with_suffix("")
+            rel = p.relative_to(_root_of(p)).with_suffix("")
             if len(rel.parts) > 1:
                 doc_id = "_".join(rel.parts)
         if doc_id in seen:
@@ -291,7 +333,11 @@ def evaluate_run(run, qrels, k_list=(10,)):
     metrics["mrr"] = []
 
     missing_from_run = 0
+    no_positive = 0
     for qid, qrel_for_query in qrels.items():
+        if not any(r > 0 for r in qrel_for_query.values()):
+            no_positive += 1   # nothing to retrieve: would count as a spurious 0
+            continue
         if qid not in run:
             missing_from_run += 1
             continue
@@ -301,6 +347,8 @@ def evaluate_run(run, qrels, k_list=(10,)):
             metrics[f"recall@{k}"].append(recall_at_k(ranked, qrel_for_query, k))
         metrics["mrr"].append(reciprocal_rank(ranked, qrel_for_query))
 
+    if no_positive:
+        print(f"[NOTE] {no_positive} qrels queries have no relevant doc (rel > 0); excluded from averages.")
     if missing_from_run:
         print(f"[WARN] {missing_from_run} qrels queries have no entry in the run (excluded from averages).")
 
