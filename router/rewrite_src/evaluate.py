@@ -10,7 +10,7 @@ import numpy as np
 
 from router_src.data import file_hash, write_json
 from .rewrite import GemmaRewriter
-from pipeline.search import Orchestrator, load_config
+from pipeline.search import RoutedSearch, load_config
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = Path(__file__).with_name('settings.json')
@@ -198,7 +198,7 @@ def main(argv=None):
     write_json(output / 'summary.json', summary)
     try:
         GemmaRewriter(config['rewriter']).check_environment()
-        engine = Orchestrator.from_config(config)
+        engine = RoutedSearch.from_config(config)
         engine.rewriter.load()
         all_queries, labels, _ = load_split(args.data_dir, 'val', engine.retrievers['table'].pipeline.retrieval.corpus)
         if all_queries != queries:

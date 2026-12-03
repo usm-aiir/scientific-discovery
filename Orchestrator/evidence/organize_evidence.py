@@ -2,9 +2,7 @@
 
 from copy import deepcopy
 
-from router_src.data import ROUTES
-
-STATUSES = {'complete', 'partial', 'error', 'unavailable'}
+from pipeline.contract import RESULT_STATUSES as STATUSES, validate_header
 LOCATORS = (
     'paper_id', 'table_id', 'cell_id', 'row', 'column', 'document_id', 'chunk_id',
     'figure_id', 'subfigure_id', 'evidence_id', 'source_id', 'page', 'section',
@@ -39,21 +37,8 @@ items do not answer a question asking for one common item.
 
 
 def validate_retrieval(retrieval_results):
-    """Check that the input uses the existing router retrieval format."""
-    if not isinstance(retrieval_results, dict):
-        raise ValueError('Each retrieval result must be an object')
-    question = retrieval_results.get('query')
-    if not isinstance(question, str) or not question.strip():
-        raise ValueError('A retrieval result needs its original question')
-    routing = retrieval_results.get('routing')
-    if not isinstance(routing, dict) or routing.get('route') not in ROUTES:
-        raise ValueError('Expected one of the saved seven routing choices')
-    if not isinstance(retrieval_results.get('status'), str) or retrieval_results['status'] not in STATUSES:
-        raise ValueError('Unknown retrieval status')
-    if not isinstance(retrieval_results.get('modalities'), dict):
-        raise ValueError('Retrieval results need modality outputs')
-    if set(retrieval_results['modalities']) - set(routing['route']):
-        raise ValueError('Modality outputs must belong to the selected route')
+    """Check the package fields shared with the router (router/pipeline/contract.py)."""
+    validate_header(retrieval_results)
 
 
 def validate_modality(result):

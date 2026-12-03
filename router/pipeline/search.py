@@ -11,8 +11,11 @@ from router_src.data import MODALITIES, ROUTES
 from router_src.inference import ModernBERTRouter, validate_query
 from rewrite_src.rewrite import GemmaRewriter, validate_settings
 
+from .contract import validate_result
+
 DEFAULT_CONFIG = Path(__file__).with_name("settings.json")
-RESULT_STATUSES = ("complete", "partial", "error", "unavailable")
+TABLE_CONTENT = ("caption", "sub_caption", "rows", "footnotes", "units")
+TABLE_SOURCE = ("paper_id", "paper_title")
 
 
 def load_config(path=DEFAULT_CONFIG):
@@ -49,20 +52,10 @@ def load_config(path=DEFAULT_CONFIG):
     return config
 
 
-def validate_result(result):
-    """Check that a search system returned the fields we need."""
-    if not isinstance(result, dict) or result.get("status") not in RESULT_STATUSES:
-        raise ValueError("Retriever returned an invalid evidence envelope")
-    fields = {"evidence": list, "provenance": dict, "timings": dict, "errors": list}
-    for field, expected_type in fields.items():
-        if not isinstance(result.get(field), expected_type):
-            raise ValueError(f"Retriever returned an invalid {field} field")
-
-
 def error_result(message, error_type, status="error"):
     """Keep a record of what went wrong so it shows up in the results."""
     return {
-        "status": status, "evidence": [], "provenance": {}, "timings": {},
+        "status": status, "items": [], "evidence": [], "provenance": {}, "timings": {},
         "errors": [{"error": message, "error_type": error_type}],
     }
 
@@ -93,7 +86,7 @@ class TableRetriever:
             query, self.table_top_k, cell_top_k=self.cell_top_k,
             query_id=query_id, **options,
         )
-        contexts = {}
+        contexts, items = {}, []
         for table in native["tables"]:
             table_id = table["table_id"]
             source = self.pipeline.retrieval.corpus.get(table_id) or {}
@@ -101,15 +94,22 @@ class TableRetriever:
                 key: source.get(key)
                 for key in ("paper_id", "paper_title", "caption", "sub_caption", "footnotes", "units")
             }
+            # Whole tables in Stage 1 order; the cells below stay for the current Orchestrator.
+            items.append({
+                "item_id": table_id, "modality": "table", "rank": len(items) + 1,
+                "score": float(table["retrieval_score"]),
+                "content": {key: source[key] for key in TABLE_CONTENT if key in source},
+                "source": {key: source.get(key) for key in TABLE_SOURCE},
+            })
         return {
-            "status": native["status"], "evidence": native["cells"],
+            "status": native["status"], "items": items, "evidence": native["cells"],
             "table_context": contexts, "native": native,
             "provenance": native["configuration"], "timings": native["timings"],
             "errors": native["errors"],
         }
 
 
-class Orchestrator:
+class RoutedSearch:
     """Choose where to search, rewrite if needed, and collect the results."""
 
     def __init__(self, router, retrievers: dict[str, ModalityRetriever], *, rewriter=None):
@@ -169,7 +169,7 @@ class Orchestrator:
                         reformulations["table"] = rewrite
                         options["stage1_query"] = rewrite["query"]
                     result = adapter.search(query, query_id=query_id, **options)
-                    validate_result(result)
+                    validate_result(result, modality)
                 except Exception as error:
                     result = error_result(str(error), type(error).__name__)
             results[modality] = result
@@ -207,7 +207,7 @@ def main(argv=None):
     validate_query(args.query)
     if args.output.exists():
         parser.error("Output exists; choose a fresh path")
-    engine = Orchestrator.from_config(load_config(args.config))
+    engine = RoutedSearch.from_config(load_config(args.config))
     result = engine.search(args.query, query_id=args.query_id)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as stream:

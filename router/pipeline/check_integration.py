@@ -8,7 +8,7 @@ from pathlib import Path
 from time import perf_counter
 
 from router_src.data import evaluation_coverage, file_hash, load_records, write_json
-from .search import DEFAULT_CONFIG, Orchestrator, load_config
+from .search import DEFAULT_CONFIG, RoutedSearch, load_config
 
 
 def equivalent(left, right):
@@ -70,14 +70,14 @@ def main(argv=None):
     write_json(output / 'summary.json', summary)
     try:
         started = perf_counter()
-        orchestrator = Orchestrator.from_config(config)
+        routed_search = RoutedSearch.from_config(config)
         summary['load_seconds'] = perf_counter() - started
-        table = orchestrator.retrievers['table']
+        table = routed_search.retrievers['table']
         with (output / 'traces.jsonl').open('x', encoding='utf-8') as stream:
             for record in selected:
                 trace = {'router_id': record['router_id'], 'query': record['query']}
                 try:
-                    integrated = orchestrator.search(record['query'], query_id=record['router_id'])
+                    integrated = routed_search.search(record['query'], query_id=record['router_id'])
                     trace['integrated'] = integrated
                     # Run table search directly to compare it with the connected system.
                     direct = table.pipeline.search(record['query'], table.table_top_k,
