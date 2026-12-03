@@ -11,8 +11,15 @@ requires-python = ">=3.10"
 # Library versions live only in requirements.txt; setup.sh installs them first.
 
 [tool.setuptools.packages.find]
-where = ["."]
+where = [".", "router"]
 include = [
+  "Orchestrator",
+  "Orchestrator.evidence",
+  "Orchestrator.judging",
+  "Orchestrator.evaluation",
+  "router_src",
+  "rewrite_src",
+  "pipeline",
   "table_retrieval",
   "table_retrieval.live*",
   "table_retrieval.experiments",
@@ -28,5 +35,8 @@ exclude = [
 namespaces = true
 
 [tool.setuptools.package-data]
-table_retrieval = ["config.example.json"]
+Orchestrator = ["settings.json"]
+pipeline = ["settings.json", "release.json"]
+rewrite_src = ["settings.json"]
+table_retrieval = ["config.example.json", "settings.json", "release.json"]
 "table_retrieval.experiments.stage2_bge" = ["config.json"]
