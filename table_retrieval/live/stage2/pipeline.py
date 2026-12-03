@@ -88,7 +88,8 @@ class BGECellRetrievalPipeline:
         for cell in ranked[:cell_top_k]:
             value = {key: cell[key] for key in (
                 'global_rank', 'table_id', 'cell_id', 'row', 'column', 'value',
-                'row_label', 'header_path', 'header_source', 'stage1_table_rank',
+                'row_label', 'header_path', 'header_source', 'row_context',
+                'header_recovery', 'header_known', 'cell_kind', 'stage1_table_rank',
                 'stage1_table_score', 'stage2_bge_score')}
             selected.append(value)
         return {

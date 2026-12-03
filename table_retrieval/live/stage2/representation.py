@@ -4,7 +4,7 @@ from .cells import make_cells, text_value as text
 from .structure import recover_table
 
 # Identifies the current structural cell representation format.
-REPRESENTATION_VERSION = 'structural_v1'
+REPRESENTATION_VERSION = 'structural_v2'
 
 # Builds the BGE text for one cell using its row, header, value, and table context.
 def structural_bge_text(cell, table, context):
@@ -19,9 +19,17 @@ def structural_bge_text(cell, table, context):
 
 # Creates cells, recovers their table structure, and replaces each cell's text with the structural BGE representation.
 def build_structural_cells(table_id, table, sources=(), html_path=None):
-    """Enrich scoring text, retaining original metadata for downstream compatibility."""
+    """Use the same recovered semantics for ranking and returned evidence.
+
+    Source identities, raw corpus coordinates and values are never changed.
+    """
     cells = make_cells(table_id, table)
     contexts, audit = recover_table(table_id, table, sources, html_path)
     for cell in cells:
-        cell['text'] = structural_bge_text(cell, table, contexts[cell['cell_id']])
+        context = contexts[cell['cell_id']]
+        cell.update({key: context[key] for key in (
+            'header_path', 'row_label', 'row_context', 'header_recovery', 'header_known', 'cell_kind')})
+        if context['header_recovery'] != 'original':
+            cell['header_source'] = context['header_recovery']
+        cell['text'] = structural_bge_text(cell, table, context)
     return cells, audit
