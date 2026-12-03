@@ -154,9 +154,10 @@ Vanilla CLIP performs near-randomly on scientific figures, establishing the base
 
 ## Environments
 
-Table retrieval and both table experiments use `table-retrieval`, created by
-`bash setup.sh`. There is no `environment.yml` and no additional experiment
-requirements file.
+Table, figure and text retrieval share one environment, `table-retrieval`, created
+by `bash setup.sh` from the root `requirements.txt`. There is no `environment.yml`
+and no per-folder requirements file. torch is pinned below 2.14 because
+`colpali-engine` (figure retrieval) does not support 2.14 yet.
 
 **Legacy tools:** the existing scraping, sampling and query-generation launchers
 still target `scidiscovery`. The deprecated installer retains this compatibility

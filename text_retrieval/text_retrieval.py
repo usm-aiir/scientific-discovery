@@ -7,9 +7,9 @@ Corpus : --corpus takes Corpus.json and/or folders of per-paper JSON files
           "paragraphs": {"2504.00001_1": "text...", "2504.00001_2": "text...", ...}}
          Every paragraph is one retrievable document; its id is the key
          (e.g. "2504.00001_12").
-Queries: a JSON list of {"query_id": ..., "query": ...} (Test.json / Val.json).
+Queries: a JSON list of {"query_id": ..., "query": ...} (Test_Paragraph.json / Val_Paragraph.json).
 Qrels  : optional; "qid  0  paragraph_id  relevance" (or 3 columns), i.e. the
-         *_paragraph_qrels.tsv file. Used only to print scores at the end.
+         *_Paragraph_qrels.tsv file. Used only to print scores at the end.
 
 Unlike biencode.py this searches the WHOLE corpus (no filtering to judged
 paragraphs), so scores are comparable to the figure-retrieval runs.
@@ -25,6 +25,7 @@ Any default can still be overridden, e.g.
         --output ~/netstore1/text_retrieval/runs/multiqa_test.trec
 """
 
+import getpass
 import os
 from pathlib import Path
 
@@ -32,28 +33,42 @@ from pathlib import Path
 # Hard-coded paths (edit these later)
 # ---------------------------------------------------------------------------
 # Data and output roots. Change them for every script at once with environment variables:
-#   export SCIDIS_ROOT=/path/to/SciDis        (where the queries, qrels and corpus live)
+#   export SCIDIS_ROOT=/path/to/SciDis        (where the corpus lives)
+#   export SCIDIS_QUERIES=/path/to/questions  (questions and qrels; default: the revised set)
 #   export TEXT_OUT_ROOT=/path/to/outputs     (where runs, models and caches are written)
 SCIDIS = os.environ.get("SCIDIS_ROOT", "/mnt/netstore1_home/behrooz.mansouri/SciDis")
-TEXTGEN = f"{SCIDIS}/textGen/paragraph_query_output"
+# Revised questions: the textGen questions and splits with human-revised wording and
+# re-judged paragraph labels ({Split}_Paragraph.json, {Split}_Paragraph_qrels.tsv).
+QUERIES = os.environ.get("SCIDIS_QUERIES", f"{SCIDIS}/SciDis_Queries_Revised")
 
 CORPUS_DIRS = [
     f"{SCIDIS}/25_03/paragraphs",
     f"{SCIDIS}/25_04/paragraphs",
     f"{SCIDIS}/25_05/paragraphs",
 ]
-QUERY_JSON = f"{TEXTGEN}/Test.json"
-QRELS = f"{TEXTGEN}/Test_paragraph_qrels.INSTRUCTOR_ONLY.tsv"
+QUERY_JSON = f"{QUERIES}/Test_Paragraph.json"
+QRELS = f"{QUERIES}/Test_Paragraph_qrels.tsv"
 MODEL = "all-mpnet-base-v2"
 
 # Outputs go to YOUR netstore space (the professor's folders may not be writable).
-OUT_ROOT = os.path.expanduser(os.environ.get("TEXT_OUT_ROOT", "~/netstore1/text_retrieval"))
+def find_netstore():
+    """~/netstore1 on some machines (e.g. ant), /mnt/netstore1_home/<user> on others (e.g. turing)."""
+    if os.environ.get("NETSTORE"):
+        return os.environ["NETSTORE"]
+    for cand in (os.path.expanduser("~/netstore1"), f"/mnt/netstore1_home/{getpass.getuser()}"):
+        if os.path.isdir(cand):
+            return cand
+    return os.path.expanduser("~/netstore1")
+
+
+NETSTORE = find_netstore()
+OUT_ROOT = os.path.expanduser(os.environ.get("TEXT_OUT_ROOT", f"{NETSTORE}/text_retrieval"))
 OUTPUT = f"{OUT_ROOT}/runs/pretrained_test.trec"
 CACHE_DIR = f"{OUT_ROOT}/embedding_cache"
 
 # Download models to the netstore instead of the home folder. Must be set
 # before sentence_transformers is imported.
-os.environ.setdefault("HF_HOME", os.path.expanduser("~/netstore1/HF"))
+os.environ.setdefault("HF_HOME", f"{NETSTORE}/HF")
 # ---------------------------------------------------------------------------
 
 import argparse

@@ -6,9 +6,11 @@ SBERT fine-tuning + FULL RANKING on the SciDis test sets.
 
 Adapted from arqmath_finetuning_trainer.py (same training recipe), with three
 changes for our data:
-  1. Data readers: Train/Val/Test JSON + graded qrels TSVs from textGen (paragraphs)
-     or figureGen (figures); corpus = paragraph JSONs, or the per-paper figure
-     JSONs in 25_0X/figures (text = caption + the file's "figure_references").
+  1. Data readers: the revised Train/Val/Test questions (SciDis_Queries_Revised) +
+     graded qrels TSVs (re-judged paragraph labels, or the original figure labels
+     with F_ ids from figure_retrieval/prepare_revised_qrels.py); corpus = paragraph
+     JSONs, or the per-paper figure JSONs in 25_0X/figures (text = caption + the
+     file's "figure_references").
   2. Test retrieval is FULL RANKING: every test query is searched against the WHOLE
      corpus (~3.4M paragraphs / ~509K figures) and the top --top_k are kept. The
      ARQMath version only re-ranked each topic's judged answers.
@@ -30,6 +32,7 @@ fine-tuned full ranking -> comparison). Corpus embeddings are encoded in chunks,
 cached per model on disk, and resumable if a run is interrupted.
 """
 
+import getpass
 import json
 import math
 import os
@@ -38,9 +41,21 @@ import argparse
 from collections import defaultdict
 from pathlib import Path
 
+def find_netstore():
+    """~/netstore1 on some machines (e.g. ant), /mnt/netstore1_home/<user> on others (e.g. turing)."""
+    if os.environ.get("NETSTORE"):
+        return os.environ["NETSTORE"]
+    for cand in (os.path.expanduser("~/netstore1"), f"/mnt/netstore1_home/{getpass.getuser()}"):
+        if os.path.isdir(cand):
+            return cand
+    return os.path.expanduser("~/netstore1")
+
+
+NETSTORE = find_netstore()
+
 # Download models to the netstore instead of the home folder. Must be set BEFORE
 # importing datasets / sentence_transformers (they read it at import time).
-os.environ.setdefault("HF_HOME", os.path.expanduser("~/netstore1/HF"))
+os.environ.setdefault("HF_HOME", f"{NETSTORE}/HF")
 
 import matplotlib
 matplotlib.use("Agg")                      # no display needed on a server
@@ -54,11 +69,15 @@ from tqdm import tqdm
 
 # ================================================================ paths / setup
 # Data and output roots. Change them for every script at once with environment variables:
-#   export SCIDIS_ROOT=/path/to/SciDis        (where the queries, qrels and corpus live)
+#   export SCIDIS_ROOT=/path/to/SciDis        (where the corpus lives)
+#   export SCIDIS_QUERIES=/path/to/questions  (questions and paragraph qrels; default: the revised set)
+#   export FIGURE_QRELS_DIR=/path/to/labels   (figure qrels with F_ ids)
 #   export TEXT_OUT_ROOT=/path/to/outputs     (where runs, models and caches are written)
 SCIDIS = os.environ.get("SCIDIS_ROOT", "/mnt/netstore1_home/behrooz.mansouri/SciDis")
+QUERIES = os.environ.get("SCIDIS_QUERIES", f"{SCIDIS}/SciDis_Queries_Revised")
+FIGURE_QRELS = os.environ.get("FIGURE_QRELS_DIR", f"{NETSTORE}/scidis_revised/figure")
 # Outputs go to YOUR netstore space (the shared SciDis folders may not be writable).
-OUT_ROOT = os.path.expanduser(os.environ.get("TEXT_OUT_ROOT", "~/netstore1/text_retrieval"))
+OUT_ROOT = os.path.expanduser(os.environ.get("TEXT_OUT_ROOT", f"{NETSTORE}/text_retrieval"))
 CACHE_DIR = f"{OUT_ROOT}/embedding_cache"
 
 from sentence_transformers import (SentenceTransformer, SentenceTransformerTrainer,
@@ -230,14 +249,18 @@ def chunked_search(q_emb, chunk_files, top_k, device, query_block=512):
 # ================================================================ task paths
 TASKS = {
     "paragraph": {
-        "data": f"{SCIDIS}/textGen/paragraph_query_output",
-        "qrels": "{split}_paragraph_qrels{suffix}.tsv",
+        "data": QUERIES,
+        "questions": "{split}_Paragraph.json",
+        "qrels_dir": None,                      # qrels sit next to the questions
+        "qrels": "{split}_Paragraph_qrels.tsv",
         "corpus": [f"{SCIDIS}/25_03/paragraphs", f"{SCIDIS}/25_04/paragraphs",
                    f"{SCIDIS}/25_05/paragraphs"],
     },
     "figure": {
-        "data": f"{SCIDIS}/figureGen/figure_query_output",
-        "qrels": "{split}_figure_qrels{suffix}.tsv",
+        "data": QUERIES,
+        "questions": "{split}_Figure.json",
+        "qrels_dir": FIGURE_QRELS,
+        "qrels": "{split}_Figure_qrels.tsv",
         # per-paper figure JSONs (caption + "figure_references"), read directly
         "corpus": [f"{SCIDIS}/25_03/figures", f"{SCIDIS}/25_04/figures",
                    f"{SCIDIS}/25_05/figures"],
@@ -247,20 +270,12 @@ TASKS = {
 
 def task_paths(task):
     t = TASKS[task]
-    d = t["data"]
-    return {
-        "train_json": f"{d}/Train.json",
-        "val_json": f"{d}/Val.json",
-        "test_json": f"{d}/Test.json",
-        "train_qrels": f"{d}/" + t["qrels"].format(split="Train", suffix=""),
-        "val_qrels": f"{d}/" + t["qrels"].format(split="Val", suffix=""),
-        # Test qrels: use Test_<task>_qrels.tsv; fall back to the .INSTRUCTOR_ONLY copy
-        # only if the plain file is not there. (--test_qrels overrides both.)
-        "test_qrels": next((f for f in (f"{d}/" + t["qrels"].format(split="Test", suffix=s)
-                                        for s in ("", ".INSTRUCTOR_ONLY")) if Path(f).exists()),
-                           f"{d}/" + t["qrels"].format(split="Test", suffix="")),
-        "corpus": t["corpus"],
-    }
+    d, q = t["data"], t["qrels_dir"] or t["data"]
+    paths = {"corpus": t["corpus"]}
+    for split in ("Train", "Val", "Test"):
+        paths[f"{split.lower()}_json"] = f"{d}/" + t["questions"].format(split=split)
+        paths[f"{split.lower()}_qrels"] = f"{q}/" + t["qrels"].format(split=split)
+    return paths
 
 
 # =============================================================== data readers
@@ -593,20 +608,20 @@ def print_comparison(results, per_query, title):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--task", choices=list(TASKS), required=True,
-                   help="paragraph: textGen data + paragraph corpus; "
-                        "figure: figureGen data + 25_0X/figures JSONs (caption + references)")
+                   help="paragraph: revised paragraph questions + paragraph corpus; "
+                        "figure: revised figure questions + 25_0X/figures JSONs (caption + references)")
     p.add_argument("--corpus", nargs="+", default=None, help="Override the task's corpus")
     p.add_argument("--data_dir", default=None,
-                   help="Folder with Train/Val/Test.json and the qrels (default: the task's folder)")
+                   help="Folder with the {Split}_<Task>.json questions (default: SCIDIS_QUERIES)")
     for split in ("train", "val", "test"):
         p.add_argument(f"--{split}_json", default=None, help=f"Override the {split.capitalize()} question file")
     for split in ("train", "val"):
         p.add_argument(f"--{split}_qrels", default=None, help=f"Override the {split.capitalize()} qrels file")
     p.add_argument("--test_qrels", default=None,
-                   help="Override the Test qrels file (default: Test_<task>_qrels.tsv in the task folder)")
+                   help="Override the Test qrels file (default: Test_<Task>_qrels.tsv)")
     p.add_argument("--base_model", default="sentence-transformers/all-mpnet-base-v2")
     p.add_argument("--out_dir", default=None,
-                   help="Default: ~/netstore1/text_retrieval/full_ranking/<task>")
+                   help="Default: <netstore>/text_retrieval/full_ranking/<task>")
     p.add_argument("--epochs", type=int, default=5)
     p.add_argument("--batch_size", type=int, default=16)
     p.add_argument("--lr", type=float, default=2e-5)

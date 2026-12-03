@@ -10,51 +10,44 @@ All scripts write TREC run files (`query_id Q0 doc_id rank score tag`) that can 
 
 ## Set up the environment
 
-The scripts run in the `colqwen` conda environment (the same one used for figure retrieval). It is defined in `environment.yml` in this folder, which pins the exact package versions, including the CUDA 12.1 build of PyTorch.
-
-**Create it once** (from this folder):
-
-```
-bash setup.sh
-conda activate colqwen
-```
-
-`setup.sh` creates the environment, or updates it to match `environment.yml` if it already exists. To use a different name: `ENV_NAME=my_env bash setup.sh`.
-
-Without the script, the same thing with conda directly:
-
-```
-conda env create -f environment.yml          # create
-conda env update -f environment.yml --prune  # or update an existing one
-conda activate colqwen
-```
-
+Use the shared repository environment (`bash setup.sh` at the repository root, then
+`conda activate table-retrieval`); every version is pinned in the root `requirements.txt`.
 Check that it worked (should print `True`):
 
 ```
 python -c "import torch, sentence_transformers; print(torch.cuda.is_available())"
 ```
 
-Needs Linux with an NVIDIA GPU 
+Needs Linux with an NVIDIA GPU.
 
 ## Data
 
-Everything is in Behrooz's directory (`/mnt/netstore1_home/behrooz.mansouri/SciDis`):
+Questions and labels are the revised set in `SciDis_Queries_Revised`; the corpus is in
+Behrooz's directory (`SciDis` = `/mnt/netstore1_home/behrooz.mansouri/SciDis`):
 
 | What | Where |
 |---|---|
-| Questions | `textGen/paragraph_query_output/{Train,Val,Test}.json` (`query_id`, `query`) |
-| Relevance labels | `textGen/paragraph_query_output/{Train,Val,Test}_paragraph_qrels*.tsv` (grades 2 / 1 / 0) |
-| Paragraphs | `25_0X/paragraphs/<paper_id>.json`, one document per paragraph (id like `2504.00001_12`) |
-| Figure text | `25_0X/figures/<paper_id>.json`: caption + `figure_references` |
+| Questions | `SciDis/SciDis_Queries_Revised/{Train,Val,Test}_Paragraph.json` (`query_id` like `P_2001`, `query`) |
+| Relevance labels | `SciDis/SciDis_Queries_Revised/{Train,Val,Test}_Paragraph_qrels.tsv` (grades 2 / 1 / 0) |
+| Paragraphs | `SciDis/25_0X/paragraphs/<paper_id>.json`, one document per paragraph (id like `2504.00001_12`) |
+| Figure questions | `SciDis/SciDis_Queries_Revised/{Train,Val,Test}_Figure.json` |
+| Figure labels | `<netstore>/scidis_revised/figure/{Split}_Figure_qrels.tsv`, written by `figure_retrieval/prepare_revised_qrels.py` |
+| Figure text | `SciDis/25_0X/figures/<paper_id>.json`: caption + `figure_references` |
+
+The revised questions are the original `textGen` / `figureGen` questions and splits with
+human-revised wording; the paragraph labels were judged again. `<netstore>` is `~/netstore1`
+where it exists, otherwise `/mnt/netstore1_home/<user>`; outputs default to
+`<netstore>/text_retrieval` and model downloads to `<netstore>/HF`.
 
 ### Using your own data or output folders
 
 The defaults above work as they are. To use other folders, either set the two main folders for every script at once:
 
 ```
-export SCIDIS_ROOT=/path/to/SciDis          # queries, qrels and corpus
-export TEXT_OUT_ROOT=/path/to/my_outputs    # runs, models and caches (default ~/netstore1/text_retrieval)
+export SCIDIS_ROOT=/path/to/SciDis          # corpus
+export SCIDIS_QUERIES=/path/to/questions    # questions and paragraph labels (default: the revised set)
+export FIGURE_QRELS_DIR=/path/to/labels     # figure labels with F_ ids (--task figure)
+export TEXT_OUT_ROOT=/path/to/my_outputs    # runs, models and caches (default <netstore>/text_retrieval)
 ```
 
 or point to individual files with flags:
@@ -78,7 +71,7 @@ python sbert_full_ranking.py --task figure
 ```
 
 - **Training:** (question, more relevant, less relevant) triplets from the graded qrels (2 > 1, 2 > 0, 1 > 0), MultipleNegativesRankingLoss, 5 epochs; the best epoch on Val is kept.
-- **Output** (in `~/netstore1/text_retrieval/full_ranking/<task>/`): `run_test_pretrained.trec`, `run_test_finetuned.trec`, `best_sbert_model/`, `loss_curve.png`, `results.json` (nDCG@10, MRR, Recall@10/100, P@5).
+- **Output** (in `<netstore>/text_retrieval/full_ranking/<task>/`): `run_test_pretrained.trec`, `run_test_finetuned.trec`, `best_sbert_model/`, `loss_curve.png`, `results.json` (nDCG@10, MRR, Recall@10/100, P@5).
 - `--skip_pretrained` skips the pretrained run; `--test_qrels` points to a different Test qrels file; `--top_k` sets how many results are kept per question (default 100).
 - Corpus vectors are cached in chunks, so an interrupted run resumes where it stopped.
 
@@ -114,7 +107,7 @@ python rerank_crossencoder.py --run ~/netstore1/text_retrieval/runs/mpnet_ft_tes
 
 `train_text_retriever.py` and `rerank_crossencoder.py` import from `text_retrieval.py`, so keep the three files in the same folder.
 
-## Results (paragraphs, Test set, full ranking)
+## Earlier results (original questions and labels; paragraphs, Test set, full ranking)
 
 | Model | MRR | nDCG@5 | P@5 |
 |---|---|---|---|

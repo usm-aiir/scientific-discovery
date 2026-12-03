@@ -1,26 +1,28 @@
 """
 Per-query evaluation of ColQwen retrieval runs with ranx.
 
-Compares the runs below on the test set and writes:
+Compares ColQwen runs on the revised Val (default) or Test questions and writes:
   - overall mean metrics for every run
   - a significance test between runs (paired t-test, via ranx.compare)
   - a per-query CSV (one row per query, one column per run x metric, plus
     fine-tuned minus baseline deltas, and each query's difficulty label)
   - wins / losses / ties per query, and nDCG@10 broken down by difficulty
 
-Defaults point at the post-fix runs on the netstore. Run from the repo
+Defaults point at the four runs run_2_2.sh writes for --split. Run from the
 folder that also contains eval_utils.py:
     python evaluate_colqwen.py
 
 Compare other runs with --run NAME=PATH (repeatable), e.g.
-    python evaluate_colqwen.py --run pretrained_4bit=runs_2x2/base_4bit.trec \
+    python evaluate_colqwen.py --run pretrained_4bit=runs_2x2_Val/base_4bit.trec \
                                --run lr1e5=runs_lr1e5/finetuned_4bit.trec \
                                --baseline pretrained_4bit --challenger lr1e5
 Relative run paths are resolved against --data_dir.
 """
 
 import argparse
+import getpass
 import json
+import os
 import warnings
 from pathlib import Path
 
@@ -32,18 +34,33 @@ from ranx import Qrels, Run, compare, evaluate
 from eval_utils import load_qrels  # accepts both 3- and 4-column qrels files
 
 
-def default_data_dir():
-    for cand in (Path.home() / "netstore1" / "finetuning",
-                 Path("/mnt/netstore1_home") / Path.home().name / "finetuning"):
+SCIDIS = Path(os.environ.get("SCIDIS_ROOT", "/mnt/netstore1_home/behrooz.mansouri/SciDis"))
+QUERIES_DIR = Path(os.environ.get("SCIDIS_QUERIES", SCIDIS / "SciDis_Queries_Revised"))
+
+
+def netstore():
+    """~/netstore1 on some machines (e.g. ant), /mnt/netstore1_home/<user> on others (e.g. turing)."""
+    if os.environ.get("NETSTORE"):
+        return Path(os.environ["NETSTORE"])
+    for cand in (Path.home() / "netstore1", Path("/mnt/netstore1_home") / getpass.getuser()):
         if cand.is_dir():
             return cand
-    return Path.home() / "netstore1" / "finetuning"
+    return Path.home() / "netstore1"
 
 
+def default_data_dir():
+    """Where run_2_2.sh and train_colqwen.sh write their outputs (relative run paths start here)."""
+    return Path(os.environ.get("FIGURE_OUT_ROOT", netstore() / "figure_retrieval"))
+
+
+FIGURE_QRELS_DIR = Path(os.environ.get("FIGURE_QRELS_DIR", netstore() / "scidis_revised" / "figure"))
+
+# The four runs written by run_2_2.sh for the chosen split.
 DEFAULT_RUNS = {
-    "pretrained_bf16": "runs_2x2/base_bf16.trec",
-    "pretrained_4bit": "runs_2x2/base_4bit.trec",
-    "finetuned_4bit":  "runs_hardneg/finetuned_4bit.trec",
+    "pretrained_bf16": "runs_2x2_{split}/base_bf16.trec",
+    "pretrained_4bit": "runs_2x2_{split}/base_4bit.trec",
+    "finetuned_bf16":  "runs_2x2_{split}/finetuned_bf16.trec",
+    "finetuned_4bit":  "runs_2x2_{split}/finetuned_4bit.trec",
 }
 METRICS = ["ndcg@10", "mrr", "recall@10", "recall@100", "precision@10"]
 
@@ -69,11 +86,14 @@ def load_query_info(json_path):
 
 def main():
     p = argparse.ArgumentParser(description="Per-query comparison of ColQwen TREC runs")
-    p.add_argument("--data_dir", default=str(default_data_dir()))
-    p.add_argument("--qrels", default="Test_figure_qrels.tsv")
-    p.add_argument("--queries", default="Test.json")
+    p.add_argument("--data_dir", default=str(default_data_dir()),
+                   help="Folder that relative --run paths start from")
+    p.add_argument("--split", choices=("Val", "Test"), default="Val",
+                   help="Revised split to score; use Test only for the final comparison")
+    p.add_argument("--qrels", default=None, help="Default: <FIGURE_QRELS_DIR>/<split>_Figure_qrels.tsv")
+    p.add_argument("--queries", default=None, help="Default: <SCIDIS_QUERIES>/<split>_Figure.json")
     p.add_argument("--run", action="append", default=None, metavar="NAME=PATH",
-                   help="A run to include (repeatable). Default: the three post-fix test runs.")
+                   help="A run to include (repeatable). Default: the four run_2_2.sh runs for --split.")
     p.add_argument("--baseline", default="pretrained_4bit")
     p.add_argument("--challenger", default="finetuned_4bit")
     p.add_argument("--out", default="colqwen_per_query_metrics.csv")
@@ -82,7 +102,10 @@ def main():
     data_dir = Path(args.data_dir)
     resolve = lambda s: Path(s) if Path(s).is_absolute() else data_dir / s
 
-    runs_spec = dict(r.split("=", 1) for r in args.run) if args.run else DEFAULT_RUNS
+    args.qrels = args.qrels or str(FIGURE_QRELS_DIR / f"{args.split}_Figure_qrels.tsv")
+    args.queries = args.queries or str(QUERIES_DIR / f"{args.split}_Figure.json")
+    runs_spec = (dict(r.split("=", 1) for r in args.run) if args.run else
+                 {name: path.format(split=args.split) for name, path in DEFAULT_RUNS.items()})
     for name in (args.baseline, args.challenger):
         if name not in runs_spec:
             raise SystemExit(f"[ERROR] --baseline/--challenger '{name}' is not one of the runs: {list(runs_spec)}")

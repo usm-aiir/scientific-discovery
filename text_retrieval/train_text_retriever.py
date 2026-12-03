@@ -37,7 +37,7 @@ from pathlib import Path
 from collections import defaultdict
 
 # Reuses the hard-coded paths and readers (also sets HF_HOME before import).
-from text_retrieval import (CORPUS_DIRS, MODEL, OUT_ROOT, TEXTGEN,
+from text_retrieval import (CORPUS_DIRS, MODEL, OUT_ROOT, QUERIES,
                             load_qrels, load_queries, read_corpus)
 
 import torch
@@ -53,10 +53,10 @@ except ImportError:  # older versions (v3-v5)
     from sentence_transformers.evaluation import InformationRetrievalEvaluator
     from sentence_transformers.training_args import BatchSamplers
 
-TRAIN_JSON = f"{TEXTGEN}/Train.json"
-TRAIN_QRELS = f"{TEXTGEN}/Train_paragraph_qrels.tsv"
-VAL_JSON = f"{TEXTGEN}/Val.json"
-VAL_QRELS = f"{TEXTGEN}/Val_paragraph_qrels.tsv"
+TRAIN_JSON = f"{QUERIES}/Train_Paragraph.json"
+TRAIN_QRELS = f"{QUERIES}/Train_Paragraph_qrels.tsv"
+VAL_JSON = f"{QUERIES}/Val_Paragraph.json"
+VAL_QRELS = f"{QUERIES}/Val_Paragraph_qrels.tsv"
 OUTPUT_DIR = f"{OUT_ROOT}/models/mpnet_ft"
 
 
