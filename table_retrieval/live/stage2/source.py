@@ -84,7 +84,7 @@ def load_table_sources(table_id, directory=None):
     """
     if directory is None:
         return (), None
-    paper = table_id.split('::', 1)[0]
+    paper = table_id.split('::', 1)[0].split('_', 1)[0]
     if not re.fullmatch(r'\d{4}\.\d{4,5}(?:v\d+)?', paper):
         return (), None
     path = Path(directory) / f'{paper}.html'

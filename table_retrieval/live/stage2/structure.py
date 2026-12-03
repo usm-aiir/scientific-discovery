@@ -101,8 +101,12 @@ def headers_for_column(header_rows, column):
 # Extracts non-numeric row conditions from aligned source structure.
 def aligned_row_context(alignment, row, first_body, target):
     """Only named categorical prefixes, never neighboring numeric results."""
+    # Include categorical cells inherited from earlier rows through a rowspan.
+    active = [cell for source_row in alignment['rows'][first_body:row + 1]
+              for cell in source_row
+              if cell['row'] <= target['row'] < cell['row'] + cell.get('rowspan', 1)]
     prefix = []
-    for cell in alignment['rows'][row]:
+    for cell in sorted(active, key=lambda item: item['col']):
         if numeric(cell['text']):
             break
         prefix.append(cell['col'])
@@ -134,6 +138,46 @@ def corpus_cell_context(table, row, column, first_body, headers):
                       for index in range(inferred['indicator_count'])]
     return headers, labels, recovery
 
+def repeated_group_layout(rows):
+    """Infer one omitted leading group cell only from repeated typed row blocks.
+
+    Require two or more named groups, identical numeric condition sequences,
+    and numeric/missing measurements. Other shortened rows remain ambiguous.
+    This is corpus inference, never a claim of source-verified HTML structure.
+    """
+    width = max(map(len, rows))
+    if width < 3 or len(rows[0]) != width:
+        return None
+    header = rows[0]
+    if any(not text(value) or numeric(value) for value in header):
+        return None
+    missing = {'', '✗', '×', '✕', '-', '—', '–', 'N/A', 'n/a', 'NA', 'None'}
+
+    def measurements(values):
+        return (any(numeric(value) for value in values)
+                and all(numeric(value) or text(value) in missing for value in values))
+
+    groups, mapping = [], {}
+    current = None
+    for index, row in enumerate(rows[1:], 1):
+        if (len(row) == width and text(row[0]) and not numeric(row[0])
+                and numeric(row[1]) and measurements(row[2:])):
+            current = {'name': text(row[0]), 'conditions': []}
+            groups.append(current)
+        elif not (current is not None and len(row) == width - 1
+                  and numeric(row[0]) and measurements(row[1:])):
+            return None
+        offset = width - len(row)
+        condition = text(row[1 - offset])
+        current['conditions'].append(normalize(condition))
+        mapping[index] = {'offset': offset, 'name': current['name'], 'condition': condition}
+    if (len(groups) < 2 or len({group['name'] for group in groups}) != len(groups)
+            or len(groups[0]['conditions']) < 2
+            or any(group['conditions'] != groups[0]['conditions'] for group in groups[1:])):
+        return None
+    return mapping
+
+
 # Builds reliable header and row context for every cell while preserving its original coordinates.
 def recover_table(table_id, table, sources=(), html_path=None):
     """Build source-backed context while retaining the original cell IDs."""
@@ -148,13 +192,18 @@ def recover_table(table_id, table, sources=(), html_path=None):
     alignment, status = find_alignment(table["rows"], sources) if sources else (None, "html_unavailable")
     first_body, boundary = body_start(table, alignment)
     original = make_cells(table_id, table)
+    grouped = repeated_group_layout(table['rows'])
+    if grouped and alignment is None:
+        first_body, boundary = 1, 'repeated_group_layout'
     contexts = {}
     for cell in original:
         # Source-facing cell coordinates are one-based; list/span indices are not.
         row, column = cell["row"] - 1, cell["column"] - 1
         headers = list(cell["header_path"])
         row_labels = []
+        row_label = cell['row_label']
         recovery = "original"
+        header_known = None
         if alignment and first_body is not None:
             target = alignment["coordinates"][(row, column)]
             labels = headers_for_column(alignment['rows'][:first_body], target['col'])
@@ -163,13 +212,45 @@ def recover_table(table_id, table, sources=(), html_path=None):
                 recovery = "aligned_html_spans"
             if row >= first_body:
                 row_labels = aligned_row_context(alignment, row, first_body, target)
+                inherited = [label for label in row_labels
+                             if label.split('=', 1)[-1] != row_label]
+                if inherited and target['col'] != column:
+                    row_label = '; '.join(inherited + [row_label])
+                # A source-verified group span plus the repeated condition pattern
+                # identifies the numeric row condition without adding nearby results.
+                if grouped and row in grouped:
+                    group = grouped[row]
+                    header = table['rows'][0]
+                    group_label = f'{text(header[0])}={group["name"]}'
+                    condition_headers = headers_for_column(alignment['rows'][:first_body], 1)
+                    if (target['col'] == column + group['offset']
+                            and group_label in row_labels
+                            and condition_headers == [text(header[1])]):
+                        row_labels.append(f'{text(header[1])}={group["condition"]}')
+                        row_label = group['name'] + ' > ' + group['condition']
+        elif grouped and row in grouped:
+            group = grouped[row]
+            header = table['rows'][0]
+            headers = [text(header[column + group['offset']])]
+            row_labels = [f'{text(header[0])}={group["name"]}',
+                          f'{text(header[1])}={group["condition"]}']
+            row_label = group['name'] + ' > ' + group['condition']
+            recovery = 'inferred_leading_rowspan'
         elif first_body is not None:
             headers, row_labels, recovery = corpus_cell_context(table, row, column, first_body, headers)
+            # Raw positions cannot establish headings on a compressed body row.
+            # Exact source alignment or the repeated-group rule above is required.
+            width = max(map(len, table['rows']))
+            if (row >= first_body and len(table['rows'][0]) == width
+                    and len(table['rows'][row]) != width):
+                headers, row_labels = [f'Column {column}'], []
+                recovery, header_known = 'ambiguous_ragged_row', False
         contexts[cell["cell_id"]] = {
-            "header_path": headers, "row_context": row_labels,
+            "header_path": headers, "row_context": row_labels, "row_label": row_label,
             "cell_kind": "unknown" if first_body is None else "header" if row < first_body else "body",
             "header_recovery": recovery,
-            "header_known": bool(headers) and not all(re.fullmatch(r"Column \d+", value) for value in headers),
+            "header_known": (bool(headers) and not all(re.fullmatch(r"Column \d+", value) for value in headers)
+                             if header_known is None else header_known),
         }
     audit = {
         "table_id": table_id, "alignment": status, "header_boundary": boundary,
