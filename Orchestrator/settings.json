@@ -1,0 +1,11 @@
+{
+  "model_path": "../router/model/gemma-4-E4B-it",
+  "device": "cuda:0",
+  "max_input_tokens": 16384,
+  "max_new_tokens": 8192,
+  "enable_thinking": true,
+  "audit_evidence": true,
+  "image_root": "..",
+  "max_images": 8,
+  "image_max_tokens": 1120
+}
