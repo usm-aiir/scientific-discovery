@@ -52,6 +52,7 @@ import argparse
 import builtins
 import os
 import random
+import time
 
 import torch
 import torch.distributed as dist
@@ -622,11 +623,19 @@ def main():
     scheduler = get_cosine_schedule_with_warmup(
         optimizer, num_warmup_steps=int(total_steps * args.warmup_ratio), num_training_steps=total_steps)
 
-    state = {"best_score": -1.0, "best_tag": None}
+    state = {"best_score": -1.0, "best_tag": None, "val_seconds": 0.0}
+
+    def hm(seconds):
+        """Format seconds as 1h05m."""
+        minutes = int(seconds // 60)
+        return f"{minutes // 60}h{minutes % 60:02d}m"
 
     def validate_and_maybe_save(tag):
         # all ranks take part in validation and get identical scores; only rank 0 writes files
+        started = time.time()
         score = validate(tag)["ndcg@10"]
+        state["val_seconds"] += time.time() - started
+        print(f"  Validation took {hm(time.time() - started)}")
         if score > state["best_score"]:
             state["best_score"], state["best_tag"] = score, tag
             print(f"  New best val nDCG@10 = {score:.4f} ({tag}) -- saving adapter to {best_adapter_dir}")
@@ -638,10 +647,14 @@ def main():
 
     step0_score = None
     if not args.skip_step0_eval:
+        started = time.time()
         step0_score = validate("step 0, before training")["ndcg@10"]
+        print(f"  Validation took {hm(time.time() - started)}")
 
     move = lambda ch: prepare_inputs(ch, device)  # noqa: E731
     global_step = 0
+    train_start = time.time()
+    print(f"Training: {total_steps} steps ({steps_per_epoch} per epoch x {args.epochs} epochs)")
     for epoch in range(args.epochs):
         if sampler is not None:
             sampler.set_epoch(epoch)
@@ -679,9 +692,14 @@ def main():
                 optimizer.zero_grad()
                 global_step += 1
 
-                if global_step % 20 == 0:
-                    print(f"epoch {epoch} step {global_step} avg_loss={loss_sum / loss_n:.4f} "
-                          f"lr={scheduler.get_last_lr()[0]:.2e}")
+                if global_step == 1 or global_step % 20 == 0:
+                    # Time left counts training steps only; each validation adds its own time.
+                    trained = time.time() - train_start - state["val_seconds"]
+                    left = trained / global_step * (total_steps - global_step)
+                    print(f"epoch {epoch} step {global_step}/{total_steps} "
+                          f"avg_loss={loss_sum / loss_n:.4f} lr={scheduler.get_last_lr()[0]:.2e} | "
+                          f"{time.strftime('%H:%M')} elapsed {hm(time.time() - train_start)}, "
+                          f"~{hm(left)} of training left")
                     loss_sum, loss_n = 0.0, 0
 
                 if args.eval_every_steps and global_step % args.eval_every_steps == 0:
