@@ -16,7 +16,6 @@ question ──► router (ModernBERT) ──► table search  ─┐
 | `router_src/` | The router model: train it, test it, use it ([details](router_src/README.md)) |
 | `pipeline/` | Runs the whole search. `search.py` is the main code, `contract.py` is the result format, `labels.py` scores results, `check_integration.py` tests everything end to end |
 | `rewrite_src/` | An experiment: rewriting and splitting questions with Gemma ([details](rewrite_src/README.md)) |
-| `tests/` | Quick tests. No GPU or model needed |
 
 ## Set up (once)
 
@@ -50,9 +49,6 @@ python -m pipeline.search --query "How does REGEN compare with MAGVIT-v2 on DAVI
 # Run 3 Val questions of each type (Table, Figure, Paragraph, Mixed) through everything
 python -m pipeline.check_integration
 python -m pipeline.check_integration --count 25      # more questions
-
-# Run the tests
-python -m pytest tests -q
 ```
 
 ## Current results
