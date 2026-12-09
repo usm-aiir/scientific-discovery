@@ -55,22 +55,6 @@ python -m pipeline.check_integration --count 25      # more questions
 python -m pytest tests -q
 ```
 
-From Python:
-
-```python
-from pipeline.search import RoutedSearch, load_config
-
-engine = RoutedSearch.from_config(load_config())        # loads everything once (~4 min)
-result = engine.search("How does REGEN compare with MAGVIT-v2 on DAVIS 2019?")
-
-result["routing"]["route"]                   # ['table', 'figure']
-result["modalities"]["table"]["items"][0]    # best table: item_id, rank, score, content, source
-```
-
-`check_integration` saves every result and a `summary.json` in `results/integration_check_<time>/`.
-The summary shows which sources the router picked, whether they were the right ones, and how
-many correct items each source found.
-
 ## Current results
 
 **Router** (revised Test, 1,000 questions). *Coverage* = the router searched every source the question needs.
@@ -88,9 +72,3 @@ many correct items each source found.
 | Table | 0.897 (nDCG@5) | 0.891 (R@5) |
 | Text | 0.597 (nDCG@10) | 0.551 (R@10) |
 | Figure | coming soon | |
-
-## Rules we follow
-
-- Train on Train, choose settings on Val, use Test **once** at the end.
-- The router only sees the question text.
-- Every run writes to a new folder in `results/`; nothing is overwritten.

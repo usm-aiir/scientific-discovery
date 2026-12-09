@@ -73,8 +73,6 @@ nDCG@5, 250 questions per set:
   over a paragraph that one query ranked first. Also, some sub-questions lose context.
 - Next to try: fuse only the top 10 of each list, or keep each paragraph's best score.
 
-Full numbers: `results/reformulation_val_20261209_190435/eval_table_text_20261209_192730/metrics.json`.
-
 ## Run it
 
 From `router/`:
@@ -91,11 +89,6 @@ python -m rewrite_src.generate --resume results/reformulation_val_<time>   # con
 # 2. Score every arm (figure needs the figure index)
 python -m rewrite_src.evaluate results/reformulation_val_<time> --sources table text
 ```
-
-Outputs:
-- `generate` writes a new folder, `results/reformulation_val_<time>/`, with Gemma's answers (`reformulations.jsonl`),
-  the settings (`protocol.json`) and counts (`summary.json`). It never runs on Test.
-- `evaluate` writes a new `eval_<sources>_<time>/` folder inside it, with `metrics.json` and the top 10 per question (`traces.jsonl`).
 
 ## Background reading
 

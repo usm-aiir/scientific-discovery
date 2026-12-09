@@ -65,13 +65,6 @@ python -m router_src.evaluate --split Test --data-file data/v2/Test.json \
 ```
 
 - Without `--cutoff`, the score uses only the top route.
-- Each run writes a new folder in `model/` or `results/`.
-- These numbers measure routing only, not search quality.
-
-## Ideas to improve
-
-- Get higher coverage with fewer sources (the line between 79% at 1.45 and 96% at 2.09).
-- Mixed questions are the hardest: they need all three sources.
 
 ## Versions
 
