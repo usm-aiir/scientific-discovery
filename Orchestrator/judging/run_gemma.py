@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from rewrite_src.rewrite import GemmaRewriter, MODEL_ID, REVISION, validate_settings
+from rewrite_src.gemma import GemmaModel, MODEL_ID, REVISION, validate_settings
 from ..evidence.organize_evidence import model_evidence
 from ..evidence.load_figures import load_images
 from .assess_evidence import PROMPT
@@ -67,7 +67,7 @@ class GemmaAssessor:
         """Keep one model loaded across the questions in a batch."""
         self.settings = dict(settings)
         self.audit_enabled = settings.get('audit_evidence', False)
-        self.backend = GemmaRewriter({key: settings[key] for key in MODEL_FIELDS})
+        self.backend = GemmaModel({key: settings[key] for key in MODEL_FIELDS})
         self.image_inputs = []
         self.provenance = {
             'model': MODEL_ID, 'revision': REVISION, 'dtype': 'bfloat16',

@@ -1,7 +1,35 @@
-"""Check whether rewriting questions helps us find better tables and cells."""
+"""Does reformulating the question find better items? Replay saved reformulations per source.
+
+    python -m rewrite_src.evaluate results/reformulation_val_<time> --device cuda:1
+    python -m rewrite_src.evaluate results/reformulation_val_<time> --sources table text --limit 20
+
+Each question is searched in every source that holds its answer: Table questions in
+table, Paragraph questions in text, Figure questions in figure, Mixed questions in all
+three. The router is bypassed so only the queries change. Six arms per source:
+
+  original         the question (what the pipeline does today)
+  rewrite          the checked rewrite instead of the question
+  tagged_equal     the question + the sub-questions tagged with this source, RRF with equal weights
+  tagged_anchored  the same queries, the question weighing as much as all sub-questions together
+  all_equal        the question + every sub-question whatever its tag, equal weights
+  all_anchored     the same queries, anchored weights
+
+Text and figure fuse 100-deep rankings. Table fuses the 10 first-stage candidates of
+each query, keeps the best 10 and reranks them with the fine-tuned reranker, which
+always reads the original question (the reranker is the precise stage; sub-questions
+only widen the candidate pool, after Yin et al. 2026, arXiv:2606.08577).
+
+Metrics per question and source: nDCG@5 and nDCG@10 with graded linear gains and the
+ideal from all judged items (as text_retrieval), binary nDCG@5 (as table_retrieval),
+recall@5/@10 and MRR@10 at grade >= 1. Questions without a relevant item for a source
+are left out of that source. Differences against original are paired per question,
+with 2000 bootstrap resamples (seed 42). The success rule is fixed in protocol.json
+before any search runs.
+"""
 
 import argparse
 import json
+from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
@@ -9,235 +37,217 @@ from time import perf_counter
 import numpy as np
 
 from router_src.data import file_hash, write_json
-from .rewrite import GemmaRewriter
-from pipeline.search import RoutedSearch, load_config
+from pipeline.labels import METRICS, SET_SOURCES, item_id, load_labels, score
+from .fusion import anchored_weights, rrf
+from .reformulate import source_queries
 
-ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CONFIG = Path(__file__).with_name('settings.json')
-
-
-def latency_summary(seconds):
-    """Summarize how long the searches took."""
-    if not seconds:
-        return None
-    median, p95 = np.percentile(seconds, [50, 95])
-    return {'median': float(median), 'p95': float(p95)}
-
-
-def score_result(native, gold, relevant_tables, k=5):
-    """Compare the tables and cells we found with the ones marked as relevant."""
-    from table_retrieval.experiments.stage2_bge.metrics import ndcg_at_k
-
-    ranking = [(c['table_id'], c['cell_id']) for c in native['cells']]
-    if len(ranking) != len(set(ranking)):
-        raise ValueError('Duplicate source cell in ranking')
-    tables = [t['table_id'] for t in native['tables']]
-    correct = len(set(ranking[:k]) & gold)
-    return {
-        'correct_cells': correct, 'returned_cells': len(ranking[:k]), 'gold_cells': len(gold),
-        'cell_precision@5': correct / len(ranking[:k]) if ranking else 0.0,
-        'cell_recall@5': correct / len(gold),
-        'cell_ndcg@5': ndcg_at_k(ranking, gold, k),
-        'cell_mrr': next((1 / i for i, key in enumerate(ranking, 1) if key in gold), 0.0),
-        'gold_cell_coverage': len(set(ranking) & gold) / len(gold),
-        'table_recall@5': len(set(tables[:k]) & relevant_tables) / len(relevant_tables),
-        'table_ndcg@5': ndcg_at_k(tables, relevant_tables, k),
-        'table_mrr@5': next((1 / i for i, uid in enumerate(tables[:k], 1)
-                              if uid in relevant_tables), 0.0),
-    }
+ARMS = ("original", "rewrite", "tagged_equal", "tagged_anchored", "all_equal", "all_anchored")
+SOURCES = ("table", "figure", "text")
+DEPTH = {"text": 100, "figure": 100}
+SUCCESS_RULE = (
+    "An arm succeeds if (1) its Mixed recall@5, averaged per question over the sources run, beats "
+    "original with a paired bootstrap 95% interval above 0, and (2) no single-source set "
+    "(Table/table, Paragraph/text, Figure/figure) loses more than 0.01 nDCG@5. Judged on Val only; "
+    "the figure source is required before the rule is final."
+)
 
 
-def summarize(traces):
-    """Put the scores together so we can compare original and rewritten questions."""
-    metrics = {}
-    for arm in ('original', 'rewritten'):
-        scores = [t[arm]['scores'] for t in traces]
-        hits = sum(s['correct_cells'] for s in scores)
-        returned = sum(s['returned_cells'] for s in scores)
-        gold = sum(s['gold_cells'] for s in scores)
-        metrics[arm] = {
-            'queries': len(traces), 'correct_cells': hits, 'returned_cells': returned,
-            'gold_cells': gold, 'cell_precision@5': hits / returned if returned else 0.0,
-            'cell_recall@5': hits / gold,
-        }
-        for key in ('cell_ndcg@5', 'cell_mrr', 'gold_cell_coverage',
-                    'table_recall@5', 'table_ndcg@5', 'table_mrr@5'):
-            metrics[arm][key] = float(np.mean([s[key] for s in scores]))
-        metrics[arm]['latency_seconds'] = latency_summary([t[arm]['seconds'] for t in traces])
-    paired = {}
+class Searchers:
+    """The live retrievers, each with a per-query ranking cache (queries repeat across arms)."""
+
+    def __init__(self, config, sources, device):
+        self.sources, self.cache = sources, {}
+        if "table" in sources:
+            from table_retrieval.live.stage1.pipeline import RetrievalPipeline
+            self.table = RetrievalPipeline.from_index(config["stage1_index"], device, rerank=True)
+        if "text" in sources:
+            from text_retrieval.live import TextSearcher
+            t = config["text"]
+            self.text = TextSearcher(t["model"], t["vectors"], t["corpus_dirs"], device)
+        if "figure" in sources:
+            from figure_retrieval.live import FigureSearcher
+            self.figure = FigureSearcher(config["figure"]["index"], device)
+        self.provenance = {s: getattr(self, s).provenance for s in sources}
+
+    def first_stage(self, source, query):
+        key = (source, query)
+        if key not in self.cache:
+            if source == "table":
+                from table_retrieval.live.stage1.reranker import CANDIDATE_COUNT
+                from table_retrieval.live.stage1.retrieval import search_query
+                t = self.table
+                self.cache[key] = search_query(query, t.retriever, t.resources, CANDIDATE_COUNT)
+            else:
+                self.cache[key] = getattr(self, source).rank(query, DEPTH[source])
+        return self.cache[key]
+
+    def rank(self, source, queries, question, anchored=False):
+        """Final ranked ids for a list of queries (fused when more than one), plus diagnostics."""
+        weights = anchored_weights(len(queries)) if anchored else None
+        fused = rrf([self.first_stage(source, q) for q in queries], weights)
+        if source != "table":
+            return [item_id(source, d) for d, _ in fused[:DEPTH[source]]], {}
+        from table_retrieval.live.stage1.reranker import CANDIDATE_COUNT
+        pool = fused[:CANDIDATE_COUNT]
+        key = ("table-rerank", question, tuple(d for d, _ in pool))
+        if key not in self.cache:
+            self.cache[key] = self.table.reranker.rank(question, pool, self.table.corpus)
+        return ([item_id("table", d) for d, _ in self.cache[key]],
+                {"pool": [item_id("table", d) for d, _ in pool]})
+
+
+def bootstrap(deltas, rng, n=2000):
+    deltas = np.asarray(deltas, dtype=float)
+    means = deltas[rng.integers(0, len(deltas), size=(n, len(deltas)))].mean(axis=1)
+    return [float(x) for x in np.percentile(means, [2.5, 97.5])]
+
+
+def compare(per_question, arm, metric, rng):
+    """Paired difference arm - original over [(scores by arm), ...]."""
+    deltas = [q[arm][metric] - q["original"][metric] for q in per_question]
+    return {"delta": float(np.mean(deltas)), "ci95": bootstrap(deltas, rng),
+            "wins": sum(d > 1e-12 for d in deltas), "losses": sum(d < -1e-12 for d in deltas)}
+
+
+def summarize(traces, sources):
     rng = np.random.default_rng(42)
-    for key in ('cell_ndcg@5', 'cell_recall@5', 'table_recall@5'):
-        deltas = np.array([t['rewritten']['scores'][key] - t['original']['scores'][key]
-                           for t in traces])
-        # Weight questions by their marked cell counts, just as the overall recall does.
-        weights = np.array([t['original']['scores']['gold_cells'] for t in traces])
-        indices = rng.integers(0, len(traces), size=(2000, len(traces)))
-        if key == 'cell_recall@5':
-            samples = np.average(deltas[indices], weights=weights[indices], axis=1)
-        else:
-            samples = deltas[indices].mean(axis=1)
-        paired[key] = {
-            'aggregate_delta': metrics['rewritten'][key] - metrics['original'][key],
-            'wins': int((deltas > 1e-12).sum()), 'losses': int((deltas < -1e-12).sum()),
-            'ties': int((abs(deltas) <= 1e-12).sum()),
-            'paired_bootstrap_95_ci': list(map(float, np.percentile(samples, [2.5, 97.5]))),
+    groups = defaultdict(list)
+    for t in traces:
+        for source, result in t["sources"].items():
+            groups[(t["set"], source)].append({arm: result[arm]["scores"] for arm in ARMS})
+    table = {}
+    for (qset, source), rows in sorted(groups.items()):
+        entry = {"questions": len(rows),
+                 "mean": {arm: {m: float(np.mean([r[arm][m] for r in rows])) for m in METRICS} for arm in ARMS},
+                 "vs_original": {arm: {m: compare(rows, arm, m, rng) for m in ("ndcg@5", "recall@5", "ndcg@10")}
+                                 for arm in ARMS[1:]}}
+        if source == "table":
+            entry["pool_recall@10"] = {arm: float(np.mean([
+                t["sources"]["table"][arm]["pool_recall@10"] for t in traces
+                if t["set"] == qset and "table" in t["sources"]])) for arm in ARMS}
+        table[f"{qset}/{source}"] = entry
+
+    # Mixed: one number per question, averaged over the sources that had relevant items
+    mixed = []
+    for t in traces:
+        if t["set"] == "mixed" and t["sources"]:
+            mixed.append({arm: {m: float(np.mean([r[arm]["scores"][m] for r in t["sources"].values()]))
+                                for m in METRICS} for arm in ARMS})
+    verdict = {}
+    if mixed:
+        table["mixed/average"] = {
+            "questions": len(mixed), "sources": sorted(sources),
+            "mean": {arm: {m: float(np.mean([r[arm][m] for r in mixed])) for m in METRICS} for arm in ARMS},
+            "vs_original": {arm: {m: compare(mixed, arm, m, rng) for m in ("recall@5", "ndcg@5")}
+                            for arm in ARMS[1:]}}
+    for arm in ARMS[1:]:
+        primary = table.get("mixed/average", {}).get("vs_original", {}).get(arm, {}).get("recall@5")
+        guards = {k: v["vs_original"][arm]["ndcg@5"]["delta"] for k, v in table.items()
+                  if k in ("table/table", "paragraph/text", "figure/figure")}
+        verdict[arm] = {
+            "mixed_recall@5_ci_above_0": bool(primary and primary["ci95"][0] > 0),
+            "single_source_ndcg@5_deltas": guards,
+            "no_single_source_loss_over_0.01": all(d >= -0.01 for d in guards.values()),
+            "final": "figure" in sources,
         }
-    fallback = sum(t.get('reformulation', {}).get('status') == 'fallback' for t in traces)
-    rewrite_errors = sum(t.get('reformulation', {}).get('fallback_kind') == 'error' for t in traces)
-    failures = sum(t[arm]['native']['status'] not in ('complete', 'not_dispatched')
-                   for t in traces for arm in ('original', 'rewritten'))
-    dispatched = sum('table' in t['routing']['route'] for t in traces)
-    success = (metrics['rewritten']['cell_ndcg@5'] > metrics['original']['cell_ndcg@5']
-               and metrics['rewritten']['cell_recall@5'] >= metrics['original']['cell_recall@5']
-               and metrics['rewritten']['table_recall@5'] >= metrics['original']['table_recall@5']
-               and rewrite_errors == 0 and failures == 0)
-    return {'status': 'completed' if not (failures or rewrite_errors) else 'completed_with_errors',
-            'metrics': metrics, 'paired': paired, 'table_dispatched': dispatched,
-            'rewrite_fallbacks': fallback, 'retrieval_errors': failures,
-            'guard_rejections': fallback - rewrite_errors, 'rewrite_errors': rewrite_errors,
-            'identity_rewrites': sum(t.get('reformulation', {}).get('status') == 'identity'
-                                     for t in traces),
-            'rewrite_latency_seconds': latency_summary([
-                t['reformulation']['seconds'] for t in traces if 'reformulation' in t
-            ]),
-            'meets_predeclared_success_rule': success,
-            'interpretation': 'validation evidence only; inspect confidence intervals and error traces'}
-
-
-def compare_question(engine, query, qid, *, rewrite_first=False):
-    """Try both search queries while keeping the same routing choice."""
-    started = perf_counter()
-    decision = engine.router.route(query)
-    routing_seconds = perf_counter() - started
-    trace = {'query_id': qid, 'query': query, 'routing': decision,
-             'routing_seconds': routing_seconds,
-             'arm_order': ['rewritten', 'original'] if rewrite_first else ['original', 'rewritten']}
-    if 'table' not in decision['route']:
-        for arm in trace['arm_order']:
-            trace[arm] = {'native': {'cells': [], 'tables': [], 'errors': [],
-                                     'status': 'not_dispatched'}, 'seconds': routing_seconds}
-        return trace
-    table = engine.retrievers['table']
-    for arm in trace['arm_order']:
-        before = perf_counter()
-        try:
-            stage1_query = query
-            if arm == 'rewritten':
-                rewrite = engine.rewriter.rewrite(query, decision['route'])
-                trace['reformulation'] = rewrite
-                stage1_query = rewrite['query']
-            # Keep the full list so we can score correct cells after the first five.
-            native = table.pipeline.search(query, table.table_top_k, cell_top_k=2**31 - 1,
-                                           query_id=qid, stage1_query=stage1_query)
-        except Exception as error:
-            native = {'cells': [], 'tables': [], 'status': 'error',
-                      'errors': [{'error': str(error), 'error_type': type(error).__name__}]}
-        trace[arm] = {'native': native, 'seconds': perf_counter() - before + routing_seconds}
-    return trace
+        verdict[arm]["meets_rule"] = (verdict[arm]["mixed_recall@5_ci_above_0"]
+                                      and verdict[arm]["no_single_source_loss_over_0.01"])
+    return {"results": table, "success_rule": SUCCESS_RULE, "verdict": verdict}
 
 
 def main(argv=None):
-    """Run both searches on validation questions and save their scores and results."""
-    from table_retrieval.data import DEFAULT_DATA_DIR, table_split_paths, digest
-    from table_retrieval.experiments.stage1.metrics import load_qrels
-    from table_retrieval.experiments.stage1.evaluate import load_queries
-    from table_retrieval.experiments.stage2_bge.dataset import load_split
+    from pipeline.search import DEFAULT_CONFIG, load_config
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
-    parser.add_argument('--data-dir', type=Path, default=DEFAULT_DATA_DIR)
-    parser.add_argument('--limit', type=int, help='First N Val questions, for a smoke run only')
-    parser.add_argument('--output', type=Path, help='New output directory')
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("reformulations", type=Path, help="Folder written by rewrite_src.generate")
+    parser.add_argument("--sources", nargs="+", default=list(SOURCES), choices=SOURCES)
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--limit", type=int, help="First N questions per set (a quick check only)")
+    parser.add_argument("--output", type=Path, help="New output folder (default: inside the reformulations folder)")
     args = parser.parse_args(argv)
-    if args.limit is not None and args.limit < 1:
-        parser.error('limit must be positive')
+
+    protocol_in = json.loads((args.reformulations / "protocol.json").read_text())
+    split = protocol_in["split"]
+    if split != "Val":
+        parser.error("Only Val reformulations are evaluated")
     config = load_config(args.config)
-    if 'rewriter' not in config:
-        parser.error('Use a configuration with a rewriter')
-    if (config['table_top_k'], config['cell_top_k'], config['stage2_max_length']) != (5, 5, 512):
-        parser.error('This benchmark requires table_top_k=5, cell_top_k=5 and stage2_max_length=512')
-    if config['table_source_dir'] is not None:
-        parser.error('Use the frozen structural_v1 benchmark without optional source HTML')
-    output = args.output or (ROOT / 'results') / (
-        'gemma_rewriting_val_' + datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S_%f'))
+    if "figure" in args.sources and not (Path(config["figure"]["index"]) / "manifest.json").exists():
+        parser.error(f"The figure index is not built yet ({config['figure']['index']}); "
+                     "leave figure out with --sources table text")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    output = args.output or args.reformulations / f"eval_{'_'.join(sorted(args.sources))}_{stamp}"
     if output.exists():
-        parser.error('Output exists; choose a new directory')
-    paths = table_split_paths(args.data_dir, 'val')  # No Test path is opened.
-    queries = load_queries(paths['queries'])
-    selected = queries if args.limit is None else queries[:args.limit]
-    sources = {**paths, 'config': args.config,
-               'index_manifest': Path(config['stage1_index']) / 'prepared.json',
-               'index_metadata': Path(config['stage1_index']) / 'index.json',
-               'stage2_config': Path(config['stage2_checkpoint']) / 'config.json'}
-    hashes = {key: file_hash(path) for key, path in sources.items()}
-    prepared = json.loads(sources['index_manifest'].read_text())
-    corpus = Path(args.data_dir) / 'Corpus.json'
-    if digest(corpus) != prepared['corpus_sha256']:
-        parser.error('Validation corpus differs from the indexed corpus')
-    hashes['corpus'] = prepared['corpus_sha256']
-    output.mkdir(parents=True, exist_ok=False)
-    write_json(output / 'questions.json', selected)
-    write_json(output / 'protocol.json', {
-        'split': 'val', 'configuration': config, 'input_sha256': hashes,
-        'selection': 'all Val questions, or first N in unchanged source order before inference',
-        'count': len(selected), 'smoke_only': args.limit is not None,
-        'routing': 'original question routed once; same decision in both arms; missed table routes score zero',
-        'arms': ['original Stage 1 query', 'Gemma Stage 1 query, original question for Stage 2'],
-        'warmup': 'one first-question comparison excluded from measurements; alternate arm order thereafter',
-        'cache_policy': 'same loaded models/index; no query-result cache; OS/device caches remain warm',
-        'cell_metrics': 'micro P/R; macro binary nDCG@5; MRR over complete candidate-cell ranking',
-        'table_metrics': 'macro binary recall/nDCG@5 and truncated MRR@5, not fusion Top-10 metrics',
-        'judgments': 'original Val labels; all gold retained, unjudged retrieved items get no positive credit',
-        'success': 'higher cell nDCG@5, no loss of cell recall@5 or table recall@5, no model/retrieval errors',
-        'fallback': 'rejected constraints use the original query; report guard rejections separately from errors',
-        'uncertainty': 'paired bootstrap 2000 resamples, seed 42; intervals descriptive, no test selection',
-        'latency': 'routing included in both arms; rewrite included only in rewritten arm; loading excluded',
-        'scope': 'table branch only; no answer-quality or figure/text retrieval claim',
+        parser.error(f"{output} exists; choose a new folder")
+
+    records = [json.loads(line) for line in (args.reformulations / "reformulations.jsonl").read_text().splitlines()]
+    if args.limit:
+        counts = defaultdict(int)
+        records = [r for r in records if (counts.__setitem__(r["set"], counts[r["set"]] + 1)
+                                          or counts[r["set"]] <= args.limit)]
+    labels, label_files = {}, {}
+    for qset, sources in SET_SOURCES.items():
+        for source in sources:
+            if source in args.sources:
+                labels[(qset, source)], label_files[f"{qset}/{source}"] = load_labels(qset, source, split)
+
+    output.mkdir(parents=True)
+    write_json(output / "protocol.json", {
+        "split": split, "reformulations": str(args.reformulations.resolve()), "sources": args.sources,
+        "arms": ARMS, "limit": args.limit, "smoke_only": args.limit is not None,
+        "routing": "bypassed: each question searched in the sources that hold its answer",
+        "fusion": "reciprocal rank fusion, k=60, original question always included; *_equal: equal "
+                  "weights; *_anchored: question weight 1, each of n sub-questions 1/n",
+        "selection": "the best arm is chosen on Val; only that arm is run on Test, once", "depth": {**DEPTH, "table": "10 first-stage candidates per query, "
+                                            "fused, best 10 reranked with the original question"},
+        "metrics": METRICS, "success_rule": SUCCESS_RULE,
+        "labels": {k: {"path": str(p), "sha256": file_hash(p)} for k, p in label_files.items()},
+        "config": {k: config[k] for k in ("stage1_index", "text", "figure") if k in config},
     })
-    summary = {'status': 'loading', 'count': len(selected)}
-    write_json(output / 'summary.json', summary)
-    try:
-        GemmaRewriter(config['rewriter']).check_environment()
-        engine = RoutedSearch.from_config(config)
-        engine.rewriter.load()
-        all_queries, labels, _ = load_split(args.data_dir, 'val', engine.retrievers['table'].pipeline.retrieval.corpus)
-        if all_queries != queries:
-            raise ValueError('Validation questions changed before evaluation')
-        relevant = load_qrels(paths['qrels'])
-        # Match table IDs in the results to the IDs used in the labels.
-        from table_retrieval.data import normalize_table_id
-        warmup = compare_question(engine, selected[0]['query'], str(selected[0]['query_id']))
-        write_json(output / 'warmup.json', warmup)
-        traces = []
-        with (output / 'traces.jsonl').open('x', encoding='utf-8') as stream:
-            for index, row in enumerate(selected):
-                qid = str(row['query_id'])
-                trace = compare_question(engine, row['query'], qid, rewrite_first=bool(index % 2))
-                gold_tables = {uid for (uid, _) in labels[qid]
-                               if normalize_table_id(uid) in relevant[qid]}
-                for arm in ('original', 'rewritten'):
-                    trace[arm]['scores'] = score_result(trace[arm]['native'], labels[qid], gold_tables)
-                traces.append(trace)
-                stream.write(json.dumps(trace, ensure_ascii=False, allow_nan=False) + '\n')
-                stream.flush()
-                state = trace.get('reformulation', {}).get('status', 'table not dispatched')
-                print(f'{index + 1}/{len(selected)}: {qid} ({state})', flush=True)
-        for key, path in sources.items():
-            if file_hash(path) != hashes[key]:
-                raise ValueError(f'Input changed during evaluation: {path}')
-        if digest(corpus) != hashes['corpus']:
-            raise ValueError('Corpus changed during evaluation')
-        summary = summarize(traces)
-        summary['smoke_only'] = args.limit is not None
-        write_json(output / 'metrics.json', summary)
-    except Exception as error:
-        summary.update(status='error', error=str(error), error_type=type(error).__name__)
-        raise
-    finally:
-        write_json(output / 'summary.json', summary)
-        print(f"Rewriting comparison: {summary['status']}; {output}", flush=True)
-    return output
+
+    searchers = Searchers(config, args.sources, args.device)
+    traces, skipped = [], defaultdict(int)
+    started = perf_counter()
+    with (output / "traces.jsonl").open("x", encoding="utf-8") as stream:
+        for n, record in enumerate(records, 1):
+            trace = {"set": record["set"], "query_id": record["query_id"], "question": record["question"],
+                     "rewrite_status": record["rewrite"]["status"],
+                     "decompose_status": record["decompose"]["status"], "sources": {}}
+            for source in SET_SOURCES[record["set"]]:
+                if source not in args.sources:
+                    continue
+                judged = labels[(record["set"], source)].get(record["query_id"], {})
+                if not any(g >= 1 for g in judged.values()):
+                    skipped[f"{record['set']}/{source}"] += 1
+                    continue
+                result = {}
+                for arm in ARMS:
+                    mode = "rewrite" if arm == "rewrite" else "decompose"
+                    queries = source_queries(record[mode], source, arm.split("_")[0])
+                    ranked, extra = searchers.rank(source, queries, " ".join(record["question"].split()),
+                                                   anchored=arm.endswith("_anchored"))
+                    entry = {"queries": queries, "top10": ranked[:10], "scores": score(ranked, judged)}
+                    if "pool" in extra:
+                        relevant = {d for d, g in judged.items() if g >= 1}
+                        entry["pool_recall@10"] = len(set(extra["pool"]) & relevant) / len(relevant)
+                    result[arm] = entry
+                trace["sources"][source] = result
+            traces.append(trace)
+            stream.write(json.dumps(trace, ensure_ascii=False) + "\n")
+            if n % 50 == 0 or n == len(records):
+                print(f"  {n}/{len(records)} questions | {perf_counter() - started:.0f}s", flush=True)
+
+    summary = summarize(traces, args.sources)
+    summary.update(skipped_no_relevant=dict(skipped), smoke_only=args.limit is not None,
+                   provenance=searchers.provenance)
+    write_json(output / "metrics.json", summary)
+    for key, entry in summary["results"].items():
+        line = "  ".join(f"{arm} {entry['mean'][arm]['ndcg@5']:.3f}/{entry['mean'][arm]['recall@5']:.3f}"
+                         for arm in ARMS)
+        print(f"{key:18s} n={entry['questions']:3d}  nDCG@5/R@5  {line}")
+    print(json.dumps(summary["verdict"], indent=1))
+    print(f"-> {output}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

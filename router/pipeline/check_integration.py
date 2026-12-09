@@ -1,121 +1,162 @@
-"""Check that connecting the router to table search still gives the same results."""
+"""Run Val questions through the router and every source, end to end, and check the results.
+
+    python -m pipeline.check_integration                 # 3 questions per question set
+    python -m pipeline.check_integration --count 25      # a larger sample
+
+For the first N questions of each revised Val set (Table, Figure, Paragraph, Mixed; chosen
+before any model runs) this calls RoutedSearch.search exactly as a user would and checks:
+
+  - the package follows the shared format (contract.py), every source result included;
+  - which sources the router chose, and whether they include the ones holding the answer;
+  - for each answering source that was searched: status, and recall@k / nDCG@5 of the
+    returned items against the labels (pipeline/labels.py).
+
+A source whose search is unavailable (for example the figure index is not built) is
+reported as such, not counted as a failure of the others. Writes a new results folder
+with every package (packages.jsonl) and summary.json; the run passes when every package
+is valid and every searched source completed. Val only; this checks that the pieces work
+together, it is not a benchmark.
+"""
 
 import argparse
 import json
-import math
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
 
-from router_src.data import evaluation_coverage, file_hash, load_records, write_json
+from router_src.data import file_hash, write_json
+from .contract import validate_package
+from .labels import QUESTION_SETS, SET_SOURCES, load_labels, question_file, score
 from .search import DEFAULT_CONFIG, RoutedSearch, load_config
 
-
-def equivalent(left, right):
-    """Check that two results match, allowing tiny differences in their scores."""
-    if isinstance(left, float) and isinstance(right, (float, int)):
-        return math.isclose(left, right, rel_tol=1e-5, abs_tol=1e-6)
-    if isinstance(left, dict) and isinstance(right, dict):
-        return left.keys() == right.keys() and all(equivalent(left[k], right[k]) for k in left)
-    if isinstance(left, list) and isinstance(right, list):
-        return len(left) == len(right) and all(equivalent(a, b) for a, b in zip(left, right))
-    return type(left) is type(right) and left == right
+RESULTS = Path(__file__).resolve().parents[1] / "results"
 
 
-def stable_evidence(result):
-    """Leave out dates and times so we can compare the actual results."""
-    return {key: value for key, value in result.items() if key not in ('created_at_utc', 'timings')}
+def select_questions(count):
+    """The first `count` Val questions of each set, in file order."""
+    selected = []
+    for qset in QUESTION_SETS:
+        rows = json.loads(question_file("Val", qset).read_text())[:count]
+        selected += [{"set": qset, "query_id": str(r["query_id"]), "query": r["query"]} for r in rows]
+    return selected
+
+
+def check(package, question, labels):
+    """What one package says about the routing and each answering source."""
+    chosen = package["routing"]["route"]
+    needed = SET_SOURCES[question["set"]]
+    trace = {"set": question["set"], "query_id": question["query_id"], "route": chosen,
+             "status": package["status"], "needed": list(needed),
+             "covers_needed": set(needed) <= set(chosen), "sources": {}}
+    for source in needed:
+        result = package["modalities"].get(source)
+        if result is None:
+            trace["sources"][source] = {"searched": False}
+            continue
+        entry = {"searched": True, "status": result["status"], "items": len(result["items"])}
+        judged = labels[(question["set"], source)].get(question["query_id"], {})
+        if result["status"] == "complete" and any(g >= 1 for g in judged.values()):
+            scores = score([item["item_id"] for item in result["items"]], judged)
+            entry.update({k: scores[k] for k in ("recall@5", "ndcg@5")})
+        trace["sources"][source] = entry
+    return trace
+
+
+def summarize(traces):
+    routes = Counter("+".join(t["route"]) for t in traces)
+    by_set = {}
+    for qset in QUESTION_SETS:
+        rows = [t for t in traces if t["set"] == qset]
+        if not rows:
+            continue
+        sources = defaultdict(lambda: defaultdict(list))
+        for t in rows:
+            for source, e in t["sources"].items():
+                sources[source]["searched"].append(e["searched"])
+                if e["searched"]:
+                    sources[source]["status"].append(e["status"])
+                for k in ("recall@5", "ndcg@5"):
+                    if k in e:
+                        sources[source][k].append(e[k])
+        by_set[qset] = {
+            "questions": len(rows),
+            "route_covers_needed": sum(t["covers_needed"] for t in rows) / len(rows),
+            "sources": {s: {"searched": sum(v["searched"]), "status": dict(Counter(v["status"])),
+                            **{k: sum(v[k]) / len(v[k]) for k in ("recall@5", "ndcg@5") if v[k]}}
+                        for s, v in sources.items()},
+        }
+    return {"route_counts": dict(routes), "by_set": by_set}
 
 
 def main(argv=None):
-    """Try a few validation questions and compare the two ways of running table search."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
-    parser.add_argument('--validation-file', type=Path, default=DEFAULT_CONFIG.parent.parent / 'data' / 'Val.json')
-    parser.add_argument('--count', type=int, default=3)
-    parser.add_argument('--output', type=Path, help='New directory; existing results are refused')
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--count", type=int, default=3, help="Questions per question set")
+    parser.add_argument("--output", type=Path, help="New output folder")
     args = parser.parse_args(argv)
     if args.count < 1:
-        parser.error('count must be positive')
-    output = args.output or (DEFAULT_CONFIG.parent.parent / 'results') / (
-        'integration_smoke_' + datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S_%f'))
+        parser.error("count must be positive")
+    output = args.output or RESULTS / f"integration_check_{datetime.now(timezone.utc):%Y%m%d_%H%M%S}"
     if output.exists():
-        parser.error('Output directory exists; choose a fresh path')
+        parser.error(f"{output} exists; choose a new folder")
+
     config = load_config(args.config)
-    if 'rewriter' in config:
-        parser.error('Integration check requires pipeline/settings.json; '
-                     'use python -m rewrite_src.evaluate --limit 3 for Gemma rewriting')
-    coverage, manifest_hash = evaluation_coverage(args.validation_file, 'Val')
-    data_hash = file_hash(args.validation_file)
-    records = load_records(args.validation_file, 'Val')
-    # Choose the questions before seeing any model predictions.
-    selected = [r for r in records if ['table'] in r['acceptable_sets']][:args.count]
-    if len(selected) != args.count:
-        parser.error('Not enough validation records with a known table-only acceptable route')
-    output.mkdir(parents=True, exist_ok=False)
-    write_json(output / 'questions.json', selected)
-    protocol = {
-        'split': 'Val', 'validation_file': str(args.validation_file.resolve()),
-        'validation_sha256': data_hash, 'manifest_sha256': manifest_hash,
-        'review_coverage': coverage, 'configuration': config,
-        'runtime_config_sha256': file_hash(args.config),
-        'selection': 'first N records in original Val order with table singleton in acceptable_sets',
-        'count': args.count, 'query_reformulation': False,
-        'success': 'all frozen questions dispatch table; complete nonempty evidence matches direct call',
-        'comparison': 'all native fields except timestamps/timings; float rtol=1e-5, atol=1e-6',
-        'scope': 'integration parity only; no retrieval quality or answer quality claim',
-    }
-    write_json(output / 'protocol.json', protocol)
-    summary = {'status': 'running', 'passed': 0, 'count': args.count}
-    write_json(output / 'summary.json', summary)
+    questions = select_questions(args.count)
+    labels = {(qset, source): load_labels(qset, source, "Val")[0]
+              for qset, sources in SET_SOURCES.items() for source in sources}
+    output.mkdir(parents=True)
+    write_json(output / "questions.json", questions)
+    write_json(output / "protocol.json", {
+        "split": "Val", "count_per_set": args.count, "config": config,
+        "config_sha256": file_hash(args.config),
+        "question_sha256": {q: file_hash(question_file("Val", q)) for q in QUESTION_SETS},
+        "selection": "first N questions of each revised Val set, in file order, before any model runs",
+        "passes_when": "every package is valid and every searched source completed "
+                       "(unavailable sources are reported, not failed)",
+    })
+
+    summary = {"status": "loading", "questions": len(questions)}
+    write_json(output / "summary.json", summary)
+    traces, failures = [], []
     try:
         started = perf_counter()
-        routed_search = RoutedSearch.from_config(config)
-        summary['load_seconds'] = perf_counter() - started
-        table = routed_search.retrievers['table']
-        with (output / 'traces.jsonl').open('x', encoding='utf-8') as stream:
-            for record in selected:
-                trace = {'router_id': record['router_id'], 'query': record['query']}
+        engine = RoutedSearch.from_config(config)
+        summary["load_seconds"] = round(perf_counter() - started, 1)
+        unavailable = sorted(name for name, r in engine.retrievers.items()
+                             if type(r).__name__ == "UnavailableRetriever")
+        summary["unavailable_sources"] = unavailable
+        with (output / "packages.jsonl").open("x", encoding="utf-8") as stream:
+            for q in questions:
+                package = engine.search(q["query"], query_id=q["query_id"])
+                stream.write(json.dumps(package, ensure_ascii=False, default=str) + "\n")
                 try:
-                    integrated = routed_search.search(record['query'], query_id=record['router_id'])
-                    trace['integrated'] = integrated
-                    # Run table search directly to compare it with the connected system.
-                    direct = table.pipeline.search(record['query'], table.table_top_k,
-                                                   cell_top_k=table.cell_top_k,
-                                                   query_id=record['router_id'])
-                    trace['direct'] = direct
-                    routed = integrated['modalities'].get('table')
-                    trace['table_dispatched'] = routed is not None
-                    trace['native_evidence_matches'] = bool(
-                        routed and routed.get('native') and
-                        equivalent(stable_evidence(routed['native']), stable_evidence(direct)))
-                    trace['public_evidence_matches'] = bool(
-                        routed and equivalent(routed['evidence'], direct['cells']))
-                    trace['passed'] = bool(trace['native_evidence_matches'] and
-                                           trace['public_evidence_matches'] and
-                                           routed['status'] == direct['status'] == 'complete' and
-                                           direct['cells'])
+                    validate_package(package)
+                    trace = check(package, q, labels)
                 except Exception as error:
-                    trace.update(passed=False, error=str(error), error_type=type(error).__name__)
-                summary['passed'] += trace['passed']
-                stream.write(json.dumps(trace, ensure_ascii=False, allow_nan=False) + '\n')
-                stream.flush()
-                print(f"{record['router_id']}: {'PASS' if trace['passed'] else 'FAIL'}", flush=True)
-        if file_hash(args.validation_file) != data_hash:
-            raise ValueError('Validation input changed during smoke check')
-        if manifest_hash and file_hash(args.validation_file.parent / 'manifest.json') != manifest_hash:
-            raise ValueError('Validation manifest changed during smoke check')
-        summary['status'] = 'passed' if summary['passed'] == args.count else 'failed'
+                    trace = {"set": q["set"], "query_id": q["query_id"], "route": [], "covers_needed": False,
+                             "sources": {}, "invalid": f"{type(error).__name__}: {error}"}
+                bad = [s for s, r in package["modalities"].items()
+                       if r["status"] not in ("complete", "unavailable")]
+                if "invalid" in trace or bad:
+                    failures.append({"query_id": q["query_id"], "invalid": trace.get("invalid"),
+                                     "failed_sources": {s: package["modalities"][s]["errors"] for s in bad}})
+                traces.append(trace)
+                found = " ".join(f"{s}:{e.get('recall@5', '-') if e['searched'] else 'not searched'}"
+                                 for s, e in trace["sources"].items())
+                print(f"{q['query_id']:8s} route={'+'.join(trace['route']):18s} {found}", flush=True)
+        summary.update(summarize(traces), failures=failures,
+                       status="passed" if not failures else "failed")
     except Exception as error:
-        summary.update(status='error', error=str(error), error_type=type(error).__name__)
+        summary.update(status="error", error=f"{type(error).__name__}: {error}")
         raise
     finally:
-        write_json(output / 'summary.json', summary)
-        print(f"Smoke check: {summary['status']} ({summary['passed']}/{args.count}); {output}", flush=True)
+        write_json(output / "summary.json", summary)
+        print(f"Integration check: {summary['status']}; {output}", flush=True)
     return output
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     result = main()
-    if json.loads((result / 'summary.json').read_text())['status'] != 'passed':
+    if json.loads((result / "summary.json").read_text())["status"] != "passed":
         raise SystemExit(1)

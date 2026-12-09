@@ -5,7 +5,7 @@ from pathlib import Path
 import torch
 
 from . import common
-from .data import ROUTES, ROUTE_LABELS, checkpoint_task, file_hash
+from .data import ROUTES, ROUTE_LABELS, checkpoint_task, file_hash, select_route, validate_cutoff
 
 
 def validate_query(query):
@@ -16,15 +16,16 @@ def validate_query(query):
 
 class ModernBERTRouter:
     """Use ModernBERT to choose tables, figures, text, or a combination."""
-    def __init__(self, checkpoint, device):
+    def __init__(self, checkpoint, device, cutoff=None):
         """Load the saved router and keep the settings needed to use it."""
         self.model, self.tokenizer = common.load_checkpoint(checkpoint, torch.device(device))
         self.device = torch.device(device)
+        self.cutoff = validate_cutoff(cutoff)
         self.provenance = {
             'checkpoint': str(checkpoint),
             'config_sha256': file_hash(Path(checkpoint) / 'config.json'),
             'max_length': self.model.config.router_max_length,
-            'model_input_fields': ['query'], 'device': str(self.device),
+            'model_input_fields': ['query'], 'device': str(self.device), 'cutoff': self.cutoff,
         }
 
     @torch.inference_mode()
@@ -38,9 +39,8 @@ class ModernBERTRouter:
             logits = self.model(**inputs).logits.float()[0]
         if logits.shape != (len(ROUTES),) or not torch.isfinite(logits).all():
             raise ValueError('Expected seven finite router logits')
-        index = logits.argmax().item()
-        return {'route': ROUTES[index].copy(), 'label': ROUTE_LABELS[index],
-                'probabilities': dict(zip(ROUTE_LABELS, logits.softmax(-1).cpu().tolist())),
-                'provenance': self.provenance}
-
-
+        probabilities = logits.softmax(-1).cpu().tolist()
+        route, sources = select_route(probabilities, self.cutoff)
+        return {'route': route, 'label': '+'.join(route),
+                'probabilities': dict(zip(ROUTE_LABELS, probabilities)),
+                'source_probabilities': sources, 'provenance': self.provenance}

@@ -24,7 +24,7 @@ def checkpoint_file_task(checkpoint):
 def latest_checkpoint():
     """Find the latest finished router model that has all its files."""
     candidates = [p.parent for p in sorted(MODEL_DIR.glob('run_*/config.json'), reverse=True)]
-    candidates.append(MODEL_DIR / 'modernbert')
+    candidates += [MODEL_DIR / 'modernbert_v2', MODEL_DIR / 'modernbert']
     for candidate in candidates:
         try:
             info = json.loads((candidate / 'training.json').read_text())

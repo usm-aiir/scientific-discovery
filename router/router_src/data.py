@@ -13,6 +13,33 @@ ROUTE_IDS = {frozenset(route): i for i, route in enumerate(ROUTES)}
 CLEAN_FIELDS = {'router_id', 'query', 'acceptable_sets', 'source_split'}
 
 
+# Cutoffs tried on Val; the highest one reaching the target coverage is chosen.
+CUTOFF_GRID = (0.5, 0.4, 0.3, 0.25, 0.2, 0.15, 0.1, 0.07, 0.05, 0.03, 0.02, 0.01)
+TARGET_COVERAGE = 0.95
+
+
+def validate_cutoff(cutoff):
+    """None keeps the top route; a number in (0, 1] searches every source at or above it."""
+    if cutoff is not None and (type(cutoff) not in (int, float) or not 0 < cutoff <= 1):
+        raise ValueError('router_cutoff must be null or a number in (0, 1]')
+    return cutoff
+
+
+def select_route(route_probabilities, cutoff=None):
+    """Turn the seven route probabilities into the sources to search.
+
+    A source's probability is the sum over the routes that contain it. With a cutoff,
+    every source at or above it is searched (the most likely source always is);
+    without one, the top route is kept. Returns (route, per-source probabilities).
+    """
+    probabilities = list(route_probabilities)
+    sources = {m: sum(p for route, p in zip(ROUTES, probabilities) if m in route) for m in MODALITIES}
+    if cutoff is None:
+        return ROUTES[max(range(len(ROUTES)), key=probabilities.__getitem__)].copy(), sources
+    chosen = [m for m in MODALITIES if sources[m] >= cutoff] or [max(sources, key=sources.get)]
+    return chosen, sources
+
+
 def file_hash(path):
     """Make a fingerprint we can use to check whether a file has changed."""
     digest = hashlib.sha256()

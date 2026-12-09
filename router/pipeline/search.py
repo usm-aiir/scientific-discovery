@@ -7,15 +7,39 @@ from pathlib import Path
 from time import perf_counter
 from typing import Protocol
 
-from router_src.data import MODALITIES, ROUTES
+from router_src.data import MODALITIES, ROUTES, validate_cutoff
 from router_src.inference import ModernBERTRouter, validate_query
-from rewrite_src.rewrite import GemmaRewriter, validate_settings
 
 from .contract import validate_result
 
 DEFAULT_CONFIG = Path(__file__).with_name("settings.json")
 TABLE_CONTENT = ("caption", "sub_caption", "rows", "footnotes", "units")
 TABLE_SOURCE = ("paper_id", "paper_title")
+# The figure and text sections of the settings: their keys, and which of them are paths.
+SOURCE_SECTIONS = {
+    "figure": {"keys": {"index", "device", "top_k"}, "paths": ("index",)},
+    "text": {"keys": {"model", "vectors", "corpus_dirs", "device", "top_k"},
+             "paths": ("model", "vectors", "corpus_dirs")},
+}
+
+
+def _resolve_section(name, section, base):
+    """Check a figure/text section and turn its paths into absolute paths."""
+    spec = SOURCE_SECTIONS[name]
+    if not isinstance(section, dict) or set(section) != spec["keys"]:
+        raise ValueError(f"The {name} section needs exactly {sorted(spec['keys'])}")
+    if type(section["top_k"]) is not int or section["top_k"] < 1:
+        raise ValueError(f"{name}.top_k must be a positive integer")
+    if not isinstance(section["device"], str) or not section["device"].strip():
+        raise ValueError(f"{name}.device must be a nonempty string")
+    resolved = dict(section)
+    for key in spec["paths"]:
+        values = section[key] if isinstance(section[key], list) else [section[key]]
+        if not values or not all(isinstance(v, str) and v.strip() for v in values):
+            raise ValueError(f"{name}.{key} must be a nonempty path")
+        paths = [str((base / Path(v).expanduser()).resolve()) for v in values]
+        resolved[key] = paths if isinstance(section[key], list) else paths[0]
+    return resolved
 
 
 def load_config(path=DEFAULT_CONFIG):
@@ -25,11 +49,14 @@ def load_config(path=DEFAULT_CONFIG):
     required = {
         "router_checkpoint", "stage1_index", "stage2_checkpoint", "stage1_rerank",
         "stage2_max_length", "table_top_k", "cell_top_k", "table_source_dir", "device",
+        *SOURCE_SECTIONS,
     }
     if not isinstance(config, dict):
         raise ValueError("Runtime configuration must be a JSON object")
-    if required - config.keys() or config.keys() - required - {"rewriter"}:
-        raise ValueError(f"Configuration requires {sorted(required)} and optional rewriter")
+    optional = {"router_cutoff"}
+    if required - config.keys() or config.keys() - required - optional:
+        raise ValueError(f"Configuration requires {sorted(required)}; optional: {sorted(optional)}")
+    validate_cutoff(config.get("router_cutoff"))
     if type(config["stage1_rerank"]) is not bool:
         raise ValueError("stage1_rerank must be boolean")
     for key in ("stage2_max_length", "table_top_k", "cell_top_k"):
@@ -47,8 +74,8 @@ def load_config(path=DEFAULT_CONFIG):
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{key} must be a nonempty artifact path")
         config[key] = str((path.parent / Path(value).expanduser()).resolve())
-    if "rewriter" in config:
-        config["rewriter"] = validate_settings(config["rewriter"], path.parent)
+    for name in SOURCE_SECTIONS:
+        config[name] = _resolve_section(name, config[name], path.parent)
     return config
 
 
@@ -77,15 +104,10 @@ class TableRetriever:
         self.table_top_k = table_top_k
         self.cell_top_k = cell_top_k
 
-    def search(self, query, *, query_id=None, stage1_query=None):
+    def search(self, query, *, query_id=None):
         """Find matching tables and cells, along with their paper details."""
-        options = {}
-        if stage1_query is not None:
-            options["stage1_query"] = stage1_query
-        native = self.pipeline.search(
-            query, self.table_top_k, cell_top_k=self.cell_top_k,
-            query_id=query_id, **options,
-        )
+        native = self.pipeline.search(query, self.table_top_k, cell_top_k=self.cell_top_k,
+                                      query_id=query_id)
         contexts, items = {}, []
         for table in native["tables"]:
             table_id = table["table_id"]
@@ -109,39 +131,105 @@ class TableRetriever:
         }
 
 
-class RoutedSearch:
-    """Choose where to search, rewrite if needed, and collect the results."""
+class ItemRetriever:
+    """Wrap a figure or text searcher that already returns ranked items."""
 
-    def __init__(self, router, retrievers: dict[str, ModalityRetriever], *, rewriter=None):
-        """Keep the router, search systems and optional query rewriter together."""
+    def __init__(self, searcher, top_k):
+        """Keep the searcher and how many items to return."""
+        self.searcher = searcher
+        self.top_k = top_k
+
+    def search(self, query, *, query_id=None):
+        """Find the top items for this question."""
+        found = self.searcher.search(query, top_k=self.top_k)
+        return {"status": "complete", "items": found["items"],
+                "provenance": dict(self.searcher.provenance, top_k=self.top_k),
+                "timings": found["timings"], "errors": []}
+
+
+class UnavailableRetriever:
+    """Stand in for a configured source that cannot run yet, and say why."""
+
+    def __init__(self, reason):
+        """Keep the reason, so every result shows it."""
+        self.reason = reason
+
+    def search(self, query, *, query_id=None):
+        """Report the source as unavailable instead of failing silently."""
+        return error_result(self.reason, "UnavailableRetriever", status="unavailable")
+
+
+def required_files(config):
+    """The files each source needs before it can load."""
+    figure, text = config["figure"], config["text"]
+    return {
+        "table": [Path(config["stage1_index"]) / "prepared.json", Path(config["stage2_checkpoint"])],
+        "figure": [Path(figure["index"]) / "manifest.json"],
+        "text": [Path(text["model"]), Path(text["vectors"]) / "meta.json",
+                 *map(Path, text["corpus_dirs"])],
+    }
+
+
+def missing_sources(config):
+    """{source: reason} for every source whose files are not all there."""
+    missing = {}
+    for source, paths in required_files(config).items():
+        absent = [str(p) for p in paths if not p.exists()]
+        if absent:
+            missing[source] = f"{source} search is unavailable; missing: {', '.join(absent)}"
+    return missing
+
+
+def build_source_retrievers(config, resolve_device, skip=()):
+    """Load the figure and text searchers named in the settings, except those in skip."""
+    adapters = {}
+    if "figure" not in skip:
+        from figure_retrieval.live import FigureSearcher
+        section = config["figure"]
+        searcher = FigureSearcher(section["index"], resolve_device(section["device"]))
+        adapters["figure"] = ItemRetriever(searcher, section["top_k"])
+    if "text" not in skip:
+        from text_retrieval.live import TextSearcher
+        section = config["text"]
+        searcher = TextSearcher(section["model"], section["vectors"], section["corpus_dirs"],
+                                resolve_device(section["device"]))
+        adapters["text"] = ItemRetriever(searcher, section["top_k"])
+    return adapters
+
+
+class RoutedSearch:
+    """Choose where to search and collect what each source found."""
+
+    def __init__(self, router, retrievers: dict[str, ModalityRetriever]):
+        """Keep the router and the search systems together."""
         if set(retrievers) - set(MODALITIES):
             raise ValueError("Unknown retriever modality")
         self.router = router
         self.retrievers = dict(retrievers)
-        self.rewriter = rewriter
 
     @classmethod
     def from_config(cls, config, *, retrievers=None):
-        """Load the router and table search system using the saved settings."""
+        """Load the router and the three sources; a source with missing files is reported unavailable."""
         from table_retrieval.live.stage1.artifacts import resolve_device
         from table_retrieval.pipeline import EvidencePipeline
 
         device = resolve_device(config["device"])
-        router = ModernBERTRouter(config["router_checkpoint"], device)
-        pipeline = EvidencePipeline.from_artifacts(
-            config["stage1_index"], config["stage2_checkpoint"], device,
-            stage2_max_length=config["stage2_max_length"],
-            table_source_dir=config["table_source_dir"],
-            stage1_rerank=config["stage1_rerank"],
-        )
+        router = ModernBERTRouter(config["router_checkpoint"], device, config.get("router_cutoff"))
         adapters = dict(retrievers or {})
-        if "table" in adapters:
-            raise ValueError("The configured table adapter is already registered")
-        adapters["table"] = TableRetriever(pipeline, config["table_top_k"], config["cell_top_k"])
-        rewriter = None
-        if "rewriter" in config:
-            rewriter = GemmaRewriter(config["rewriter"])
-        return cls(router, adapters, rewriter=rewriter)
+        missing = missing_sources(config)
+        for source, reason in missing.items():
+            adapters.setdefault(source, UnavailableRetriever(reason))
+        if "table" not in adapters:
+            pipeline = EvidencePipeline.from_artifacts(
+                config["stage1_index"], config["stage2_checkpoint"], device,
+                stage2_max_length=config["stage2_max_length"],
+                table_source_dir=config["table_source_dir"],
+                stage1_rerank=config["stage1_rerank"],
+            )
+            adapters["table"] = TableRetriever(pipeline, config["table_top_k"], config["cell_top_k"])
+        for name, adapter in build_source_retrievers(config, resolve_device, skip=set(adapters)).items():
+            adapters[name] = adapter
+        return cls(router, adapters)
 
     def search(self, query, *, query_id=None):
         """Run the question through the system and return what each search found."""
@@ -153,7 +241,7 @@ class RoutedSearch:
         if route not in ROUTES:
             raise ValueError("Router returned an invalid route")
 
-        results, timings, reformulations = {}, {}, {}
+        results, timings = {}, {}
         for modality in route:
             before = perf_counter()
             adapter = self.retrievers.get(modality)
@@ -163,12 +251,7 @@ class RoutedSearch:
                 )
             else:
                 try:
-                    options = {}
-                    if modality == "table" and self.rewriter is not None:
-                        rewrite = self.rewriter.rewrite(query, route)
-                        reformulations["table"] = rewrite
-                        options["stage1_query"] = rewrite["query"]
-                    result = adapter.search(query, query_id=query_id, **options)
+                    result = adapter.search(query, query_id=query_id)
                     validate_result(result, modality)
                 except Exception as error:
                     result = error_result(str(error), type(error).__name__)
@@ -191,8 +274,6 @@ class RoutedSearch:
                 "total_seconds": perf_counter() - started,
             },
         }
-        if self.rewriter is not None:
-            output["reformulation"] = reformulations
         return output
 
 
@@ -214,9 +295,6 @@ def main(argv=None):
         json.dump(result, stream, indent=2, ensure_ascii=False, allow_nan=False)
         stream.write("\n")
     print(f"{result['status']}: {result['routing']['label']} → {args.output}")
-    rewrite = result.get("reformulation", {}).get("table")
-    if rewrite and rewrite["status"] == "fallback":
-        print(f"Gemma used the original question: {rewrite['error']}")
 
 
 if __name__ == "__main__":

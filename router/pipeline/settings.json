@@ -1,5 +1,6 @@
 {
-  "router_checkpoint": "../model/modernbert",
+  "router_checkpoint": "../model/modernbert_v2",
+  "router_cutoff": 0.07,
   "stage1_index": "../../table_retrieval/model/index",
   "stage2_checkpoint": "../../table_retrieval/model/cell_model",
   "stage1_rerank": true,
@@ -7,5 +8,21 @@
   "table_top_k": 5,
   "cell_top_k": 5,
   "table_source_dir": null,
-  "device": "auto"
+  "device": "auto",
+  "figure": {
+    "index": "/mnt/netstore1_home/aubin.mugisha/figure_retrieval/colqwen_revised_v1_index_int8",
+    "device": "cuda:0",
+    "top_k": 5
+  },
+  "text": {
+    "model": "/mnt/netstore1_home/aubin.mugisha/text_retrieval/full_ranking/paragraph_revised_v1/best_sbert_model",
+    "vectors": "/mnt/netstore1_home/aubin.mugisha/text_retrieval/embedding_cache/emb__mnt_netstore1_home_aubin.mugisha_text_retrieval_full_ranking_paragraph_revised_v1_best_sbert_model_1796346710__paragraph_len384__fp16",
+    "corpus_dirs": [
+      "/mnt/netstore1_home/behrooz.mansouri/SciDis/25_03/paragraphs",
+      "/mnt/netstore1_home/behrooz.mansouri/SciDis/25_04/paragraphs",
+      "/mnt/netstore1_home/behrooz.mansouri/SciDis/25_05/paragraphs"
+    ],
+    "device": "cuda:0",
+    "top_k": 5
+  }
 }

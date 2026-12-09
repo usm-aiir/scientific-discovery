@@ -18,7 +18,7 @@ from router_src.data import checkpoint_task, file_hash, write_json
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = Path(__file__).with_name('release.json')
 REPOSITORY = 'usm-aiir/scientific-discovery'
-DIRECTORIES = {'model': 'model/modernbert', 'data': 'data'}
+DIRECTORIES = {'model': 'model/modernbert_v2', 'data': 'data'}
 MODEL_FILES = (
     'README.md', 'config.json', 'deployment.json', 'model.safetensors',
     'tokenizer.json', 'tokenizer_config.json', 'training.json',
@@ -208,7 +208,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
     package = commands.add_parser('prepare', help='Create files for manual GitHub release upload')
     package.add_argument('--output', type=Path, required=True, help='New output folder')
-    package.add_argument('--tag', default='router-v1')
+    package.add_argument('--tag', default='router-v2')
     restore = commands.add_parser('download', help='Get the exact saved router and data')
     restore.add_argument('--only', choices=['model', 'data'])
     restore.add_argument('--destination', type=Path, default=ROOT)
