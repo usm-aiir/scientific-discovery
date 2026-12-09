@@ -208,24 +208,71 @@ def build_doc_index(image_dir, image_paths=None):
     return lookup
 
 
-def report_qrels_coverage(qrels, corpus_ids, label="qrels"):
+def parent_figure_id(doc_id):
     """
-    Print how many relevant doc_ids in `qrels` exist among `corpus_ids`
-    (the ids a retrieval run can actually return). A low number means the
-    run file and qrels use different doc_id conventions, which silently
-    drives every metric toward zero.
+    Whole-figure id of a figure or one of its panels: '<paper>_<figure>'.
+
+    '2503.02179_14_b' -> '2503.02179_14', '2503.00587_4_aa' -> '2503.00587_4',
+    '2503.02179_14' -> unchanged. The figure labels are whole-figure ids, but
+    many figures exist on disk only as panel files, so every score compares
+    parent ids. This is the one place that rule lives.
+    """
+    return "_".join(str(doc_id).split("_")[:2])
+
+
+def check_whole_figure_qrels(qrels):
+    """Stop if the labels name panels: collapsing panels to figures would then be wrong."""
+    panels = sorted({d for docs in qrels.values() for d in docs if parent_figure_id(d) != d})
+    if panels:
+        raise ValueError(
+            f"{len(panels)} qrels doc_ids are panel ids (e.g. {panels[:3]}), but scoring maps "
+            f"retrieved panels to their whole figure. Panel-level labels need a different rule.")
+
+
+def collapse_to_figures(ranked):
+    """
+    ranked: list of doc_ids best-first, or list of (score, doc_id) in any order.
+    Returns the same kind of list with every panel replaced by its parent
+    figure, each figure kept once at its best rank / highest score.
+    """
+    if ranked and isinstance(ranked[0], tuple):
+        best = {}
+        for score, d in ranked:
+            fig = parent_figure_id(d)
+            if fig not in best or score > best[fig]:
+                best[fig] = score
+        return [(score, fig) for fig, score in best.items()]
+    seen, out = set(), []
+    for d in ranked:
+        fig = parent_figure_id(d)
+        if fig not in seen:
+            seen.add(fig)
+            out.append(fig)
+    return out
+
+
+def report_qrels_coverage(qrels, corpus_ids, label="qrels", require_all=False):
+    """
+    Print how many relevant doc_ids in `qrels` can be retrieved, counting a
+    figure as retrievable when the figure itself or any of its panels is in
+    `corpus_ids`. A low number means the run file and qrels use different
+    doc_id conventions, which silently drives every metric toward zero.
+    With require_all=True a missing relevant figure stops the run.
     Returns (n_found, n_relevant).
     """
-    corpus_ids = set(corpus_ids)
+    corpus_ids = {parent_figure_id(d) for d in corpus_ids}
     relevant = {d for docs in qrels.values() for d, r in docs.items() if r > 0}
     found = relevant & corpus_ids
     missing = sorted(relevant - corpus_ids)
     pct = 100.0 * len(found) / max(1, len(relevant))
-    print(f"[COVERAGE] {label}: {len(found)}/{len(relevant)} relevant doc_ids "
-          f"({pct:.1f}%) are retrievable ids in the corpus.")
+    print(f"[COVERAGE] {label}: {len(found)}/{len(relevant)} relevant figures "
+          f"({pct:.1f}%) are retrievable (whole figure or a panel of it) in the corpus.")
     if missing:
         print(f"  [WARN] {len(missing)} relevant doc_ids can never be retrieved. Examples: {missing[:5]}")
         print(f"  Example corpus ids: {sorted(corpus_ids)[:5]}")
+        if require_all:
+            raise SystemExit(f"[ERROR] {label}: {len(missing)} relevant figures are not in the corpus; "
+                             "scores would be silently capped. Fix the image folders or the labels.")
     return len(found), len(relevant)
 
 
@@ -284,6 +331,22 @@ def load_qrels(tsv_path):
     return qrels
 
 
+def load_trec_run(path):
+    """
+    Read a TREC run file into {qid: {figure_id: score}} with panels collapsed
+    to their parent figure (highest score kept). Use this, not ranx's
+    Run.from_file, so runs written before the panel rule still score right.
+    """
+    scored = {}
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) < 5:
+                continue
+            scored.setdefault(parts[0], []).append((float(parts[4]), parts[2]))
+    return {qid: {d: s for s, d in collapse_to_figures(items)} for qid, items in scored.items()}
+
+
 # ---------------------------------------------------------------------------
 # Metrics
 # ---------------------------------------------------------------------------
@@ -323,11 +386,14 @@ def recall_at_k(ranked_docids, qrel_for_query, k):
 
 def evaluate_run(run, qrels, k_list=(10,)):
     """
-    run:   dict qid -> list of docids, ranked best-first
-    qrels: dict qid -> {docid: relevance}
+    run:   dict qid -> list of docids, ranked best-first (figures or panels)
+    qrels: dict qid -> {docid: relevance}, whole-figure ids
+    Panels are scored as their parent figure (collapse_to_figures).
     Returns dict of averaged metrics across all queries present in qrels
     (and also present in run).
     """
+    check_whole_figure_qrels(qrels)
+    run = {qid: collapse_to_figures(ranked) for qid, ranked in run.items()}
     metrics = {f"ndcg@{k}": [] for k in k_list}
     metrics.update({f"recall@{k}": [] for k in k_list})
     metrics["mrr"] = []
@@ -359,7 +425,10 @@ def write_trec_run(run_scores, output_path, run_tag="colpali", top_k=100):
     """
     run_scores: dict qid -> list of (score, docid), NOT necessarily sorted.
     Writes standard TREC format: qid Q0 docid rank score run_tag
+    Panels are written as their parent figure (best score), so the file
+    matches the whole-figure qrels in any scorer (trec_eval, ranx).
     """
+    run_scores = {qid: collapse_to_figures(scored) for qid, scored in run_scores.items()}
     with open(output_path, "w", encoding="utf-8") as f:
         for qid, scored in run_scores.items():
             ranked = sorted(scored, key=lambda x: x[0], reverse=True)[:top_k]
