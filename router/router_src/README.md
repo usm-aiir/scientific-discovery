@@ -9,7 +9,7 @@ A ModernBERT classifier. It reads **only the question** and gives a probability 
 | 7 | all three |
 
 **How sources are picked:** each source gets a score equal to the sum of the probabilities of the routes that include it.
-Every source with a score of at least `router_cutoff` (0.07, set in `pipeline/settings.json`) is searched.
+Every source with a score of at least `router_cutoff` (0.02, set in `pipeline/settings.json`) is searched.
 The top source is always searched.
 
 ## Files
@@ -40,7 +40,8 @@ The model is `model/modernbert_v2` and the data is `data/v2/`. Both come from `p
 | Setting | Coverage | Sources per question |
 |---|---:|---:|
 | Search all three | 100% | 3.00 |
-| **v2, cutoff 0.07 (used)** | **95.9%** | **2.09** |
+| **v2, cutoff 0.02 (used)** | **98.9%** | **2.43** |
+| v2, cutoff 0.07 (old) | 95.9% | 2.09 |
 | v2, top route only | 79.1% | 1.45 |
 | v1, top route only | 43.9% | 1.04 |
 
@@ -55,13 +56,11 @@ Run from `router/`:
 # 1. Train (keeps the epoch with the best Val score; epoch 2 for v2)
 python -m router_src.train --train-file data/v2/Train.json --val-file data/v2/Val.json --seed 42
 
-# 2. Pick the cutoff on Val: the highest one that still reaches 95% coverage (gives 0.07)
-python -m router_src.evaluate --data-file data/v2/Val.json --checkpoint model/modernbert_v2 \
-    --batch-size 64 --choose-cutoff
+# 2. Cutoff 0.02 was picked on Val: it loses under 1 nDCG@10 point against perfect routing
 
 # 3. Score Test once with that cutoff
 python -m router_src.evaluate --split Test --data-file data/v2/Test.json \
-    --checkpoint model/modernbert_v2 --batch-size 64 --cutoff 0.07
+    --checkpoint model/modernbert_v2 --batch-size 64 --cutoff 0.02
 ```
 
 - Without `--cutoff`, the score uses only the top route.

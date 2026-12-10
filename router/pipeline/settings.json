@@ -1,6 +1,6 @@
 {
   "router_checkpoint": "../model/modernbert_v2",
-  "router_cutoff": 0.07,
+  "router_cutoff": 0.02,
   "stage1_index": "../../table_retrieval/model/index",
   "stage2_checkpoint": "../../table_retrieval/model/cell_model",
   "stage1_rerank": true,

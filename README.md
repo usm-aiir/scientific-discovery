@@ -14,6 +14,9 @@ from ar5ive (the web-rendered version of arXiv papers)
 query_generator/ Utilities for generating retrieval queries from collected figures,
 using a local Gemma model with a two-agent Author/Reviewer loop
 
+router/ Picks which sources to search (table, figure, text) and runs them;
+see [router/README.md](router/README.md)
+
 bin/ Shell scripts for running the full pipeline
 evaluate_clip_retrieval.py Evaluates CLIP text-to-image retrieval against ground-truth queries
 

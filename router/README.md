@@ -54,12 +54,12 @@ python -m pipeline.check_integration --count 25      # more questions
 ## Current results
 
 **Router** (revised Test, 1,000 questions). *Coverage* = the router searched every source the question needs.
+*Points lost* = nDCG@10 lost because the router skipped a needed source.
 
-| Setting | Coverage | Sources searched per question |
-|---|---:|---:|
-| Search all three always | 100% | 3.00 |
-| **Router v2, cutoff 0.07 (used)** | **95.9%** | **2.09** |
-| Router v2, best route only | 79.1% | 1.45 |
+| Cutoff | Coverage | Sources searched per question | Points lost |
+|---|---:|---:|---:|
+| **0.02 (used)** | **98.9%** | **2.43** | **0.7** |
+| 0.07 (old) | 95.9% | 2.09 | 2.0 |
 
 **Search sources** (Val, 250 questions each, fine-tuned models):
 

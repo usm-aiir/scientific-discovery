@@ -54,8 +54,6 @@ The *anchored* arms exist because with equal weights, two sub-questions that agr
 - on Mixed questions, recall@5 is better than `original` (95% bootstrap interval above 0), **and**
 - no single-source set loses more than 0.01 nDCG@5.
 
-The best arm is picked on Val. Only that arm runs on Test, once.
-
 ## Results on Val (table + text; figure pending)
 
 nDCG@5, 250 questions per set:
@@ -78,7 +76,7 @@ nDCG@5, 250 questions per set:
 From `router/`:
 
 ```bash
-# 0. Download Gemma once (~16 GB, no GPU needed)
+# 0. Download Gemma
 python -m rewrite_src.gemma --download
 
 # 1. Ask Gemma about every Val question (~16 GB on one GPU)
