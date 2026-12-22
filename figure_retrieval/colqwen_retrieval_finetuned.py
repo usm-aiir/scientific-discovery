@@ -42,6 +42,8 @@ Usage:
 
 import argparse
 import builtins
+import glob
+import json
 import os
 import sys
 import time
@@ -57,6 +59,7 @@ from eval_utils import (
     canonical_doc_items,
     load_queries,
     load_qrels,
+    collapse_to_figures,
     evaluate_run,
     safe_open_image,
     report_qrels_coverage,
@@ -73,6 +76,77 @@ from colqwen_utils import (
 )
 
 CKPT_FORMAT = "topk_v2"
+
+
+# ---------------------------------------------------------------------------
+# Saved image vectors (--save_embeddings)
+# ---------------------------------------------------------------------------
+
+class EmbeddingWriter:
+    """
+    Keeps the image vectors of the batches scanned since the last checkpoint and
+    writes them as one shard just before that checkpoint is saved, so the shards
+    on disk always cover exactly the batches the checkpoint says are done.
+
+    Shard file: <dir>/rank{r}of{w}_b{first:07d}-{last:07d}.pt with
+      doc_ids  list[str]   corpus ids (panels keep their own id; parent_figure_id
+                           gives the whole figure)
+      offsets  LongTensor  image i owns vectors[offsets[i]:offsets[i+1]]
+      vectors  bf16 Tensor (total_vectors, dim), padding removed
+    """
+
+    def __init__(self, out_dir, rank, world, last_done_batch):
+        self.dir, self.rank, self.world = out_dir, rank, world
+        os.makedirs(out_dir, exist_ok=True)
+        # A shard newer than the checkpoint belongs to batches that will be scanned again.
+        for path in self.shards():
+            if self._first_batch(path) > last_done_batch:
+                print(f"  Removing shard written after the last checkpoint: {path}")
+                os.remove(path)
+        self._reset(last_done_batch + 1)
+
+    def shards(self):
+        return sorted(glob.glob(os.path.join(self.dir, f"rank{self.rank}of{self.world}_b*.pt")))
+
+    @staticmethod
+    def _first_batch(path):
+        return int(os.path.basename(path).split("_b")[1].split("-")[0])
+
+    def _reset(self, first_batch):
+        self.first_batch, self.doc_ids, self.chunks = first_batch, [], []
+
+    def add(self, doc_ids, embeddings, attention_mask):
+        mask = attention_mask.bool()
+        for i, doc_id in enumerate(doc_ids):
+            self.doc_ids.append(doc_id)
+            self.chunks.append(embeddings[i][mask[i]].to("cpu", torch.bfloat16))
+
+    def flush(self, last_batch):
+        """Write the batches first_batch..last_batch (call right before save_checkpoint)."""
+        if last_batch >= self.first_batch:
+            lengths = torch.tensor([0] + [c.shape[0] for c in self.chunks], dtype=torch.long)
+            dim = self.chunks[0].shape[1] if self.chunks else 0
+            data = {
+                "doc_ids": self.doc_ids,
+                "offsets": torch.cumsum(lengths, 0),
+                "vectors": torch.cat(self.chunks) if self.chunks else torch.empty(0, dim, dtype=torch.bfloat16),
+            }
+            name = f"rank{self.rank}of{self.world}_b{self.first_batch:07d}-{last_batch:07d}.pt"
+            tmp = os.path.join(self.dir, name + ".tmp")
+            torch.save(data, tmp)
+            os.replace(tmp, os.path.join(self.dir, name))
+        self._reset(last_batch + 1)
+
+    def summary(self):
+        n_images = n_vectors = 0
+        dim = None
+        for path in self.shards():
+            data = torch.load(path, map_location="cpu", weights_only=False)
+            n_images += len(data["doc_ids"])
+            n_vectors += int(data["offsets"][-1])
+            if data["vectors"].numel():
+                dim = data["vectors"].shape[1]
+        return {"shards": len(self.shards()), "images": n_images, "vectors": n_vectors, "dim": dim}
 
 
 class ShardCollator:
@@ -187,6 +261,9 @@ def main():
     parser.add_argument("--checkpoint_every", type=int, default=500)
     parser.add_argument("--skip_failed_batches", action="store_true")
     parser.add_argument("--qrels", default=None)
+    parser.add_argument("--save_embeddings", default=None,
+                        help="Also save every image's vectors (bf16, padding removed) as shards in "
+                             "this folder, so later questions and the live search need no rescan.")
     parser.add_argument("--device", default=None)
     args = parser.parse_args()
 
@@ -227,6 +304,8 @@ def main():
         "rank": rank,
         "world": world,
     }
+    if args.save_embeddings:   # only added when set, so runs without it can still resume
+        run_config["save_embeddings"] = os.path.abspath(args.save_embeddings)
 
     if args.lora_adapter and saved_cfg.get("trained_quantized") and not args.quantize_inference:
         print("[NOTE] This adapter was trained against 4-bit weights but is being applied to bf16 "
@@ -275,7 +354,8 @@ def main():
     qrels = None
     if args.qrels:
         qrels = load_qrels(args.qrels)
-        report_qrels_coverage(qrels, [d for d, _ in doc_items], label="test qrels vs. corpus ids")
+        report_qrels_coverage(qrels, [d for d, _ in doc_items], label="test qrels vs. corpus ids",
+                              require_all=True)
 
     print("Encoding queries...")
     qids = list(queries.keys())
@@ -291,6 +371,13 @@ def main():
     topk = RunningTopK(len(qids), args.top_k, state=saved_state)
     start_batch = last_batch_idx + 1
     stats = saved_stats or {"failed_images": 0, "skipped_batches": 0, "skipped_batch_images": 0}
+    writer = (EmbeddingWriter(args.save_embeddings, rank, world, last_batch_idx)
+              if args.save_embeddings else None)
+
+    def checkpoint(last_done):
+        if writer is not None:
+            writer.flush(last_done)
+        save_checkpoint(ckpt_file, topk, last_done, run_config, stats)
 
     # ------------------------------------------------------------------ encode + score
     batch_size = args.image_batch_size
@@ -321,12 +408,15 @@ def main():
                     image_embeddings = model(**inputs_images)
                     scores = processor.score_multi_vector(query_embeddings_gpu, image_embeddings)
                 topk.update(scores, global_idx)
+                if writer is not None:
+                    writer.add([doc_items[j][0] for j in global_idx], image_embeddings,
+                               inputs_images["attention_mask"])
                 del image_embeddings, inputs_images, scores
 
             except Exception as e:  # noqa: BLE001
                 torch.cuda.empty_cache()
                 if not args.skip_failed_batches:
-                    save_checkpoint(ckpt_file, topk, b - 1, run_config, stats)
+                    checkpoint(b - 1)
                     print(f"[ERROR] Batch {b} failed: {e}\n"
                           f"  Checkpoint saved up to batch {b - 1}. Fix the error and re-run "
                           f"the same command to resume, or pass --skip_failed_batches.",
@@ -338,7 +428,7 @@ def main():
 
         batches_since_ckpt += 1
         if batches_since_ckpt >= args.checkpoint_every:
-            save_checkpoint(ckpt_file, topk, b, run_config, stats)
+            checkpoint(b)
             print(f"  Checkpoint saved at batch {b} "
                   f"({min((b + 1) * batch_size, len(my_idx))}/{len(my_idx)} images on this GPU)")
             batches_since_ckpt = 0
@@ -350,6 +440,9 @@ def main():
             print(f"  Processed {done}/{len(my_idx)} images (this GPU's shard) | "
                   f"{rate:.1f} img/s per GPU | ETA {eta_min:.0f} min")
 
+    if writer is not None:
+        writer.flush(n_batches - 1)
+
     # ------------------------------------------------------------------ merge shards
     if world > 1:
         print("Merging top-k lists from all GPUs...")
@@ -360,6 +453,36 @@ def main():
             merged.update(sc, ids)
         topk = merged
         stats = {k: sum(p[2][k] for p in parts) for k in stats}
+
+    if writer is not None:
+        if world > 1:
+            dist.barrier()
+        if rank == 0:
+            totals = [EmbeddingWriter.__new__(EmbeddingWriter) for _ in range(world)]
+            for r, w in enumerate(totals):
+                w.dir, w.rank, w.world = args.save_embeddings, r, world
+            parts = [w.summary() for w in totals]
+            manifest = {
+                "model_name": args.model_name,
+                "lora_adapter": run_config["lora_adapter"],
+                "quantize_inference": args.quantize_inference,
+                "query_prefix": args.query_prefix,
+                "image_dir": run_config["image_dir"],
+                "dtype": "bfloat16",
+                "dim": next((p["dim"] for p in parts if p["dim"]), None),
+                "images": sum(p["images"] for p in parts),
+                "vectors": sum(p["vectors"] for p in parts),
+                "shards": sum(p["shards"] for p in parts),
+                "world": world,
+                "corpus_ids_indexed": len(doc_items),
+                "failed_or_skipped_images": stats["failed_images"] + stats["skipped_batch_images"],
+                "id_note": "doc_ids are corpus ids; panels map to their figure with "
+                           "eval_utils.parent_figure_id",
+            }
+            with open(os.path.join(args.save_embeddings, "manifest.json"), "w") as f:
+                json.dump(manifest, f, indent=2)
+            print(f"Saved image vectors: {manifest['images']} images, {manifest['vectors']} vectors, "
+                  f"{manifest['shards']} shards -> {args.save_embeddings}")
 
     if os.path.exists(ckpt_file):          # each rank removes its own checkpoint
         os.remove(ckpt_file)
@@ -378,15 +501,22 @@ def main():
               "should be for this model.")
 
     # ------------------------------------------------------------------ write TREC
-    print(f"Writing TREC run file to {args.output} ...")
+    # The main run file holds whole-figure ids (panels collapsed to their figure,
+    # best score), matching the qrels; the exact panels go to <output>.panels.trec.
+    panels_path = os.path.splitext(args.output)[0] + ".panels.trec"
+    print(f"Writing TREC run files to {args.output} (figures) and {panels_path} (panels) ...")
     run = {}
-    with open(args.output, "w", encoding="utf-8") as f:
+    with open(args.output, "w", encoding="utf-8") as f, open(panels_path, "w", encoding="utf-8") as fp:
         for qi, qid in enumerate(qids):
             ids = topk.ids[qi].tolist()
             sc = topk.scores[qi].tolist()
-            run[qid] = [doc_items[j][0] for j in ids]
-            for rank_pos, (j, score) in enumerate(zip(ids, sc), start=1):
-                f.write(f"{qid} Q0 {doc_items[j][0]} {rank_pos} {score:.6f} {args.run_tag}\n")
+            panels = [doc_items[j][0] for j in ids]
+            for rank_pos, (d, score) in enumerate(zip(panels, sc), start=1):
+                fp.write(f"{qid} Q0 {d} {rank_pos} {score:.6f} {args.run_tag}\n")
+            figures = sorted(collapse_to_figures(list(zip(sc, panels))), key=lambda x: x[0], reverse=True)
+            run[qid] = [d for _, d in figures]
+            for rank_pos, (score, d) in enumerate(figures, start=1):
+                f.write(f"{qid} Q0 {d} {rank_pos} {score:.6f} {args.run_tag}\n")
     print("Done.")
 
     # ------------------------------------------------------------------ eval

@@ -1,16 +1,18 @@
-"""Write figure relevance labels that match the revised SciDis questions.
+"""Write figure or table relevance labels that match the revised SciDis questions.
 
-The revised questions (SciDis_Queries_Revised/{Split}_Figure.json) use ids such as
-F_14, but the only figure labels are the original ones in
-figureGen/figure_query_output/{Split}_figure_qrels.tsv, keyed 14. The revision
-changed question wording only, so the labels still apply once the prefix is added.
+The revised questions (SciDis_Queries_Revised/{Split}_Figure.json, {Split}_Table.json)
+use ids such as F_14 or T_2001, but the revised folder has no figure or table labels;
+the original ones (figureGen/figure_query_output, tableGen/table_query_output_v2) are
+keyed 14 or 2001. The revision changed question wording only, so the labels still
+apply once the prefix is added.
 
 This script checks that every label belongs to a revised question (and the reverse),
-writes {Split}_Figure_qrels.tsv with the F_ prefix to a new output folder, and
+writes {Split}_<Modality>_qrels.tsv with the prefix to a new output folder, and
 records the SHA-256 of every input and output in manifest.json. It never overwrites
 an existing output folder.
 
     python prepare_revised_qrels.py --output_dir ~/scidis_revised/figure
+    python prepare_revised_qrels.py --modality table --output_dir ~/scidis_revised/table
 """
 
 import argparse
@@ -21,7 +23,14 @@ from pathlib import Path
 
 SCIDIS = Path("/mnt/netstore1_home/behrooz.mansouri/SciDis")
 SPLITS = ("Train", "Val", "Test")
-PREFIX = "F_"
+# Per modality: revised name, id prefix, original label folder and file name per split.
+MODALITIES = {
+    "figure": ("Figure", "F_", "figureGen/figure_query_output",
+               {s: f"{s}_figure_qrels.tsv" for s in SPLITS}),
+    "table": ("Table", "T_", "tableGen/table_query_output_v2",
+              {"Train": "Train_table_qrels.tsv", "Val": "Val_table_qrels.tsv",
+               "Test": "Test_table_qrels.INSTRUCTOR_ONLY.tsv"}),
+}
 
 
 def sha256(path):
@@ -47,10 +56,11 @@ def read_qrels(path):
     return rows
 
 
-def convert_split(split, queries_dir, qrels_dir, output_dir):
+def convert_split(split, modality, queries_dir, qrels_dir, output_dir):
     """Prefix one split's labels after checking them against the revised questions."""
-    query_path = queries_dir / f"{split}_Figure.json"
-    qrels_path = qrels_dir / f"{split}_figure_qrels.tsv"
+    name, PREFIX, _, qrels_files = MODALITIES[modality]
+    query_path = queries_dir / f"{split}_{name}.json"
+    qrels_path = qrels_dir / qrels_files[split]
     query_ids = {str(item["query_id"]) for item in json.loads(query_path.read_text(encoding="utf-8"))}
     if not all(qid.startswith(PREFIX) for qid in query_ids):
         raise ValueError(f"{query_path}: some query ids do not start with {PREFIX}")
@@ -67,7 +77,7 @@ def convert_split(split, queries_dir, qrels_dir, output_dir):
                          f"(e.g. {unknown[:3]}), {len(unlabelled)} questions have no labels "
                          f"(e.g. {unlabelled[:3]})")
 
-    output_path = output_dir / f"{split}_Figure_qrels.tsv"
+    output_path = output_dir / f"{split}_{name}_qrels.tsv"
     output_path.write_text("".join("\t".join(row) + "\n" for row in rows), encoding="utf-8")
     grades = {}
     for *_, grade in rows:
@@ -83,16 +93,19 @@ def convert_split(split, queries_dir, qrels_dir, output_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--modality", choices=sorted(MODALITIES), default="figure")
     parser.add_argument("--queries_dir", type=Path, default=SCIDIS / "SciDis_Queries_Revised")
-    parser.add_argument("--qrels_dir", type=Path, default=SCIDIS / "figureGen/figure_query_output")
+    parser.add_argument("--qrels_dir", type=Path, default=None,
+                        help="Folder with the original labels (default: the modality's SciDis folder)")
     parser.add_argument("--output_dir", type=Path, required=True,
                         help="New folder for the prefixed labels; must not exist yet.")
     args = parser.parse_args()
+    qrels_dir = args.qrels_dir or SCIDIS / MODALITIES[args.modality][2]
 
     output_dir = args.output_dir.expanduser()
     output_dir.mkdir(parents=True, exist_ok=False)
     try:
-        splits = {split: convert_split(split, args.queries_dir, args.qrels_dir, output_dir)
+        splits = {split: convert_split(split, args.modality, args.queries_dir, qrels_dir, output_dir)
                   for split in SPLITS}
     except Exception:
         for path in output_dir.iterdir():
@@ -101,7 +114,8 @@ def main():
         raise
     manifest = {
         "created_utc": datetime.now(timezone.utc).isoformat(),
-        "description": "Original whole-figure labels with the F_ prefix of the revised questions.",
+        "description": f"Original {args.modality} labels with the "
+                       f"{MODALITIES[args.modality][1]} prefix of the revised questions.",
         "splits": splits,
     }
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

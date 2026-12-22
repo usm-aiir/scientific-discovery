@@ -28,6 +28,11 @@ import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 
+try:  # run as a script inside this folder, or imported as figure_retrieval.colqwen_utils
+    from eval_utils import parent_figure_id
+except ModuleNotFoundError:
+    from .eval_utils import parent_figure_id
+
 DEFAULT_QUERY_PREFIX = "Query: "
 RETRIEVAL_CONFIG_NAME = "retrieval_config.json"
 
@@ -197,11 +202,15 @@ def maxsim_scores(q, d, doc_chunk=32):
 
 
 def false_negative_mask(qids, docids, qrels, device):
-    """mask[i, j] = True if doc j is relevant to query i but is NOT query i's own positive (column i)."""
+    """
+    mask[i, j] = True if doc j is relevant to query i but is NOT query i's own positive (column i).
+    A panel counts as relevant when its whole figure is (labels are whole-figure ids).
+    """
     rows = []
     for i, qid in enumerate(qids):
         rel = qrels.get(qid, {})
-        rows.append([(i != j) and rel.get(d, 0) > 0 for j, d in enumerate(docids)])
+        rows.append([(i != j) and max(rel.get(parent_figure_id(d), 0), rel.get(d, 0)) > 0
+                     for j, d in enumerate(docids)])
     return torch.tensor(rows, dtype=torch.bool, device=device)
 
 

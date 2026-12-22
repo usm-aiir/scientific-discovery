@@ -12,6 +12,9 @@
 # Run only some of the four runs (any of: base_bf16 finetuned_bf16 base_4bit finetuned_4bit):
 #   RUNS="base_bf16 base_4bit" ./run_2_2.sh
 #
+# Save each run's image vectors (for later questions and the live search) with
+#   SAVE_EMBEDDINGS_DIR=$NETSTORE/figure_retrieval/<run>_vectors  (one sub-folder per run; ~52 GB each)
+#
 # Note: each run scans the full image corpus, so this is four full scans.
 
 set -euo pipefail
@@ -25,6 +28,7 @@ QRELS="${QRELS:-$FIGURE_QRELS_DIR/${SPLIT}_Figure_qrels.tsv}"
 ADAPTER="${ADAPTER:-}"
 OUT_DIR="${OUT_DIR:-$OUT_ROOT/runs_2x2_${SPLIT}}"
 RUNS="${RUNS:-base_bf16 finetuned_bf16 base_4bit finetuned_4bit}"
+SAVE_EMBEDDINGS_DIR="${SAVE_EMBEDDINGS_DIR:-}"
 
 # Run on GPU 1 so GPU 0 stays free for training.
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-1}"
@@ -42,6 +46,7 @@ echo "Qrels       : $QRELS"
 echo "Images      : $IMAGE_DIRS"
 echo "Adapter     : $ADAPTER"
 echo "Runs        : $RUNS"
+echo "Save vectors: ${SAVE_EMBEDDINGS_DIR:-no}"
 echo "GPU         : CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES"
 echo "HF cache    : $HF_HOME"
 echo
@@ -56,6 +61,7 @@ for run in $RUNS; do
     finetuned_4bit) FLAGS=(--lora_adapter "$ADAPTER" --quantize_inference) ;;
     *) echo "[ERROR] Unknown run '$run' (use base_bf16, finetuned_bf16, base_4bit, finetuned_4bit)"; exit 1 ;;
   esac
+  if [ -n "$SAVE_EMBEDDINGS_DIR" ]; then FLAGS+=(--save_embeddings "$SAVE_EMBEDDINGS_DIR/$run"); fi
   echo "=== $run ==="
   # Re-running resumes automatically from this run's checkpoint, if one exists.
   python "$SCRIPT_DIR/colqwen_retrieval_finetuned.py" \

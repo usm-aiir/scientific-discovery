@@ -29,7 +29,7 @@ warnings.filterwarnings("ignore")  # silence numba performance warnings from ran
 import pandas as pd
 from ranx import Qrels, Run, compare, evaluate
 
-from eval_utils import load_qrels  # accepts both 3- and 4-column qrels files
+from eval_utils import load_qrels, load_trec_run  # load_trec_run scores panels as their figure
 
 
 def default_data_dir():
@@ -96,7 +96,7 @@ def main():
         path = resolve(path)
         if not path.exists():
             raise SystemExit(f"[ERROR] Run file not found: {path}")
-        run = Run.from_file(str(path), kind="trec")
+        run = Run.from_dict(load_trec_run(path))
         run.name = name
         missing = set(qrels.keys()) - set(run.keys())
         print(f"Run {name:<16} {path}  ({len(run.keys())} queries"

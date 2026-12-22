@@ -71,6 +71,7 @@ from eval_utils import (
     load_queries,
     load_qrels,
     evaluate_run,
+    parent_figure_id,
     safe_open_image,
     report_qrels_coverage,
 )
@@ -204,9 +205,8 @@ def paper_id_of(doc_id):
 
 
 def figure_key_of(doc_id):
-    """'2504.15247_3_e' and '2504.15247_3' -> ('2504.15247', '3'): a figure and its panels share a key."""
-    parts = doc_id.split("_")
-    return (parts[0], parts[1] if len(parts) > 1 else "")
+    """'2504.15247_3_e' and '2504.15247_3' -> '2504.15247_3': a figure and its panels share a key."""
+    return parent_figure_id(doc_id)
 
 
 class HardNegativeSampler:
@@ -235,7 +235,7 @@ class HardNegativeSampler:
             self.by_paper.setdefault(paper_id_of(d), []).append(d)
 
     def _eligible(self, d, relevant, pos_docid):
-        if relevant.get(d, 0) > 0 or d == pos_docid:
+        if relevant.get(parent_figure_id(d), 0) > 0 or relevant.get(d, 0) > 0 or d == pos_docid:
             return False
         if not self.allow_siblings and figure_key_of(d) == figure_key_of(pos_docid):
             return False
@@ -485,7 +485,10 @@ def main():
     if args.eval_full_corpus:
         candidate_ids = [doc_id for doc_id, _ in canonical_items]
     else:
-        candidate_ids = sorted({d for docs in val_qrels.values() for d in docs if d in doc_index})
+        # Labeled figures, plus their panels: many figures exist on disk only as panels.
+        labeled = {d for docs in val_qrels.values() for d in docs}
+        candidate_ids = sorted({doc_id for doc_id, _ in canonical_items
+                                if doc_id in labeled or parent_figure_id(doc_id) in labeled})
         if args.val_distractors:
             have = set(candidate_ids)
             pool = [doc_id for doc_id, _ in canonical_items if doc_id not in have]
@@ -495,7 +498,7 @@ def main():
           + (" (full corpus)" if args.eval_full_corpus else
              f" ({args.val_distractors} random distractors added)" if args.val_distractors else
              " (val-qrels figures only -- an easy pool; consider --val_distractors)"))
-    report_qrels_coverage(val_qrels, doc_index.keys(), label="val qrels vs. doc index")
+    report_qrels_coverage(val_qrels, candidate_ids, label="val qrels vs. candidate pool")
 
     train_dataset = QueryFigurePairDataset(train_queries, train_qrels, doc_index)
     if not args.skip_image_check and not args.eval_only:
