@@ -54,11 +54,7 @@ def load_config(path=DEFAULT_CONFIG):
     """Read the settings and find the files they point to."""
     path = Path(path).resolve()
     config = json.loads(path.read_text(encoding="utf-8"))
-    required = {
-        "router_checkpoint", "stage1_index", "stage2_checkpoint", "stage1_rerank",
-        "stage2_max_length", "table_top_k", "cell_top_k", "table_source_dir", "device",
-        *SOURCE_SECTIONS,
-    }
+    required = {"router_checkpoint", "stage1_index", "stage1_rerank", "table_top_k", "device", *SOURCE_SECTIONS}
     if not isinstance(config, dict):
         raise ValueError("Runtime configuration must be a JSON object")
     optional = {"router_cutoff", "table_html_dirs"}
@@ -67,18 +63,15 @@ def load_config(path=DEFAULT_CONFIG):
     validate_cutoff(config.get("router_cutoff"))
     if type(config["stage1_rerank"]) is not bool:
         raise ValueError("stage1_rerank must be boolean")
-    for key in ("stage2_max_length", "table_top_k", "cell_top_k"):
-        if type(config[key]) is not int or config[key] < 1:
-            raise ValueError(f"{key} must be a positive integer")
+    if type(config["table_top_k"]) is not int or config["table_top_k"] < 1:
+        raise ValueError("table_top_k must be a positive integer")
     if config["stage1_rerank"] and config["table_top_k"] > 10:
         raise ValueError("Reranking selects from ten candidate tables")
     if not isinstance(config["device"], str) or not config["device"].strip():
         raise ValueError("device must be a nonempty string")
 
-    for key in ("router_checkpoint", "stage1_index", "stage2_checkpoint", "table_source_dir"):
+    for key in ("router_checkpoint", "stage1_index"):
         value = config[key]
-        if key == "table_source_dir" and value is None:
-            continue
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{key} must be a nonempty artifact path")
         config[key] = str((path.parent / Path(value).expanduser()).resolve())
@@ -94,7 +87,7 @@ def load_config(path=DEFAULT_CONFIG):
 def error_result(message, error_type, status="error"):
     """Keep a record of what went wrong so it shows up in the results."""
     return {
-        "status": status, "items": [], "evidence": [], "provenance": {}, "timings": {},
+        "status": status, "items": [], "provenance": {}, "timings": {},
         "errors": [{"error": message, "error_type": error_type}],
     }
 
@@ -108,19 +101,17 @@ class ModalityRetriever(Protocol):
 
 
 class TableRetriever:
-    """Use table search and keep the cells and their source details."""
+    """Use table search and add each table's content, paper details and full column headers."""
 
-    def __init__(self, pipeline, table_top_k, cell_top_k, html_dirs=()):
-        """Keep the table search system, how many tables and cells to return, and paper HTML folders."""
-        self.pipeline = pipeline
+    def __init__(self, searcher, table_top_k, html_dirs=()):
+        """Keep the table searcher, how many tables to return, and the paper HTML folders."""
+        self.searcher = searcher
         self.table_top_k = table_top_k
-        self.cell_top_k = cell_top_k
         self.html_dirs = list(html_dirs)
 
     def column_headers(self, table_id, source):
         """{"columns", "header_rows"} recovered from the paper HTML, or {} if that fails."""
-        from table_retrieval.cells.html import load_table_sources
-        from table_retrieval.cells.structure import column_headers
+        from table_retrieval.tables.headers import column_headers, load_table_sources
 
         for folder in self.html_dirs:
             try:
@@ -132,18 +123,16 @@ class TableRetriever:
         return {}
 
     def search(self, query, *, query_id=None):
-        """Find matching tables and cells, along with their paper details."""
-        native = self.pipeline.search(query, self.table_top_k, cell_top_k=self.cell_top_k,
-                                      query_id=query_id)
+        """Find matching tables, along with their paper details."""
+        native = self.searcher.search(query, self.table_top_k, query_id=query_id)
         contexts, items = {}, []
         for table in native["tables"]:
             table_id = table["table_id"]
-            source = self.pipeline.retrieval.corpus.get(table_id) or {}
+            source = self.searcher.corpus.get(table_id) or {}
             contexts[table_id] = {
                 key: source.get(key)
                 for key in ("paper_id", "paper_title", "caption", "sub_caption", "footnotes", "units")
             }
-            # Whole tables in Stage 1 order; the cells below stay for the current Orchestrator.
             items.append({
                 "item_id": table_id, "modality": "table", "rank": len(items) + 1,
                 "score": float(table["retrieval_score"]),
@@ -152,7 +141,7 @@ class TableRetriever:
                 "source": {key: source.get(key) for key in TABLE_SOURCE},
             })
         return {
-            "status": native["status"], "items": items, "evidence": native["cells"],
+            "status": native["status"], "items": items,
             "table_context": contexts, "native": native,
             "provenance": native["configuration"], "timings": native["timings"],
             "errors": native["errors"],
@@ -191,7 +180,7 @@ def required_files(config):
     """The files each source needs before it can load."""
     figure, text = config["figure"], config["text"]
     return {
-        "table": [Path(config["stage1_index"]) / "prepared.json", Path(config["stage2_checkpoint"])],
+        "table": [Path(config["stage1_index"]) / "prepared.json"],
         "figure": [Path(figure["index"]) / "manifest.json"],
         "text": [Path(text["model"]), Path(text["vectors"]) / "meta.json",
                  *map(Path, text["corpus_dirs"])],
@@ -239,7 +228,7 @@ class RoutedSearch:
     def from_config(cls, config, *, retrievers=None):
         """Load the router and the three sources; a source with missing files is reported unavailable."""
         from table_retrieval.data import resolve_device
-        from table_retrieval.search import EvidencePipeline
+        from table_retrieval.search import TableSearcher
 
         device = resolve_device(config["device"])
         router = ModernBERTRouter(config["router_checkpoint"], device, config.get("router_cutoff"))
@@ -248,14 +237,8 @@ class RoutedSearch:
         for source, reason in missing.items():
             adapters.setdefault(source, UnavailableRetriever(reason))
         if "table" not in adapters:
-            pipeline = EvidencePipeline.from_artifacts(
-                config["stage1_index"], config["stage2_checkpoint"], device,
-                stage2_max_length=config["stage2_max_length"],
-                table_source_dir=config["table_source_dir"],
-                stage1_rerank=config["stage1_rerank"],
-            )
-            adapters["table"] = TableRetriever(pipeline, config["table_top_k"], config["cell_top_k"],
-                                               config.get("table_html_dirs", []))
+            searcher = TableSearcher.from_index(config["stage1_index"], device, rerank=config["stage1_rerank"])
+            adapters["table"] = TableRetriever(searcher, config["table_top_k"], config.get("table_html_dirs", []))
         for name, adapter in build_source_retrievers(config, resolve_device, skip=set(adapters)).items():
             adapters[name] = adapter
         return cls(router, adapters)

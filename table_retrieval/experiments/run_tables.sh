@@ -30,7 +30,7 @@ data_dir = Path(sys.argv[2]) if sys.argv[2] else DEFAULT_DATA_DIR
 if load_json(index / 'prepared.json')['corpus_sha256'] != digest(data_dir / 'Corpus.json'):
     raise SystemExit('The saved index uses another corpus. Choose a new EXPERIMENT_RESULTS_DIR.')
 PY
-    echo "Using completed Stage 1 index: $index"
+    echo "Using the finished index: $index"
 else
     "$python" -m table_retrieval.experiments.build_index --output "$index" "${options[@]}"
 fi
@@ -39,4 +39,4 @@ for split in val test; do
         --index "$index" --split "$split" --output "$results_dir/stage1/$split" "${options[@]}"
 done
 
-echo "Stage 1 complete: $results_dir/stage1"
+echo "Table search results: $results_dir/stage1"

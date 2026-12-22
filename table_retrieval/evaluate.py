@@ -1,7 +1,7 @@
 """Score a finished run_batch folder against the Val or Test labels.
 
-It works out which split the run used, scores the top 5 tables and top 5 cells of each
-question, and saves metrics.json in the run folder.
+It works out which split the run used, scores the top 5 tables of each question against the
+table labels (grade 1 or 2 counts as relevant), and saves metrics.json in the run folder.
 
     python -m table_retrieval.evaluate [run folder]      # default: the newest run
 """
@@ -9,9 +9,8 @@ import argparse
 import json
 from pathlib import Path
 
-from table_retrieval.data import DEFAULT_DATA_DIR, RESULTS_DIR, digest, load_corpus, load_json, table_split_paths, write_json
-from table_retrieval.experiments.cell_data import load_split
-from table_retrieval.metrics import score_queries, table_scores_per_question
+from table_retrieval.data import DEFAULT_DATA_DIR, RESULTS_DIR, digest, load_json, load_queries, table_split_paths, write_json
+from table_retrieval.metrics import load_qrels, table_scores_per_question
 
 CUTOFF = 5
 
@@ -33,7 +32,7 @@ def find_split(protocol, data_dir):
     raise ValueError('The run used a question file without labels; only Val.json and Test.json can be scored.')
 
 
-# Scores the saved Top-5 tables and cells for every question in the split.
+# Scores the saved Top-5 tables for every question in the split.
 def evaluate(run_dir, data_dir=DEFAULT_DATA_DIR):
     run_dir, data_dir = Path(run_dir).resolve(), Path(data_dir).resolve()
     output = run_dir / 'metrics.json'
@@ -43,33 +42,26 @@ def evaluate(run_dir, data_dir=DEFAULT_DATA_DIR):
         raise ValueError('The run did not complete; rerun it before evaluating.')
     protocol = load_json(run_dir / 'protocol.json')
     split = find_split(protocol, data_dir)
-    corpus = load_corpus(data_dir / 'Corpus.json')
-    queries, labels, _ = load_split(data_dir, split, corpus)
+    paths = table_split_paths(data_dir, split)
+    queries = load_queries(paths['queries'])
+    labels = load_qrels(paths['qrels'], min_grade=1)
+    if any(not labels.get(str(query['query_id'])) for query in queries):
+        raise ValueError('Every question needs at least one relevant table in the labels.')
     predictions = [json.loads(line) for line in (run_dir / 'predictions.jsonl').read_text().splitlines()]
     by_id = {row['query_id']: row for row in predictions}
-    if len(by_id) != len(predictions) or set(by_id) != set(labels):
+    if len(by_id) != len(predictions) or set(by_id) != {str(query['query_id']) for query in queries}:
         raise ValueError(f'The run does not cover exactly the {len(labels)} {split} questions.')
     records = [{
         'query_id': qid,
         'candidate_table_ids': [table['table_id'] for table in by_id[qid]['tables']],
-        'ranking': [(cell['table_id'], cell['cell_id']) for cell in by_id[qid]['cells']],
-        'gold': sorted(labels[qid]),
+        'gold': labels[qid],
     } for qid in (str(query['query_id']) for query in queries)]
-    if any(len(record['candidate_table_ids']) != CUTOFF or len(record['ranking']) != CUTOFF
-           for record in records):
-        raise ValueError(f'Every question needs {CUTOFF} tables and {CUTOFF} cells.')
-    cells = score_queries(records, k=CUTOFF)
+    if any(len(record['candidate_table_ids']) != CUTOFF for record in records):
+        raise ValueError(f'Every question needs {CUTOFF} tables.')
     metrics = {
-        'split': split, 'questions': cells['queries'], 'gold_cells': cells['gold_cells'],
-        'cells': {
-            'precision@5': cells['precision@5'], 'recall@5': cells['recall@5'],
-            'f1@5': cells['f1@5'], 'ndcg@5': cells['ndcg@5'],
-            # Only the Top-5 cells are saved, so reciprocal rank stops at 5.
-            'mrr@5': cells['mrr'],
-            'correct_cells': cells['correct_cells'], 'returned_cells': cells['returned_cells'],
-        },
+        'split': split, 'questions': len(records),
         'tables': table_scores_per_question(records, CUTOFF),
-        'labels_sha256': {name: digest(path) for name, path in table_split_paths(data_dir, split).items()},
+        'labels_sha256': {name: digest(paths[name]) for name in ('queries', 'qrels')},
         'corpus_sha256': digest(data_dir / 'Corpus.json'),
         'predictions_sha256': digest(run_dir / 'predictions.jsonl'),
     }
@@ -88,9 +80,7 @@ def main(argv=None):
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f'{error}\n')
     print(f"{metrics['split']}: {metrics['questions']} questions")
-    for group in ('tables', 'cells'):
-        print(group + ': ' + ', '.join(f'{name} {value:.4f}' for name, value in metrics[group].items()
-                                       if isinstance(value, float)))
+    print('tables: ' + ', '.join(f'{name} {value:.4f}' for name, value in metrics['tables'].items()))
     print(f'Saved {output}')
 
 

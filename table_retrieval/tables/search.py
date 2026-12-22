@@ -1,4 +1,4 @@
-"""Stage 1: find the tables for a question.
+"""Find the tables for a question.
 
 BM25 and BGE-M3 each return their top 100 tables (tables/index.py), reciprocal rank fusion
 merges the two lists into one, and the reranker (tables/reranker.py) reorders the top 10.
@@ -55,7 +55,7 @@ def search_query(query, model, resources, top_k=DEFAULT_TABLE_TOP_K):
 
 
 class RetrievalPipeline:
-    """Loaded Stage 1 index (and optional reranker); search() returns Candidate tables."""
+    """Loaded table index (and optional reranker); search() returns Candidate tables."""
 
     def __init__(self, retriever, resources, corpus, provenance=None, *, reranker=None):
         if retriever not in BACKENDS:
@@ -79,9 +79,9 @@ class RetrievalPipeline:
         index = Path(index_path).expanduser().resolve()
         manifest_path = index / 'prepared.json'
         if not index.is_dir():
-            raise FileNotFoundError(f'Stage 1 index directory not found: {index}')
+            raise FileNotFoundError(f'Table index folder not found: {index}')
         if not manifest_path.is_file():
-            raise FileNotFoundError(f'Stage 1 index is incomplete: missing {manifest_path}')
+            raise FileNotFoundError(f'Table index is incomplete: missing {manifest_path}')
         device = resolve_device(device_name)
         corpus = load_search_corpus(index)
         resources = {
@@ -117,7 +117,7 @@ class RetrievalPipeline:
         hits = search_query(query.strip(), self.retriever, self.resources, depth)
         if self.reranker is not None:
             hits = self.reranker.rank(query.strip(), hits, self.corpus)[:top_k]
-        logger.debug('Stage 1 fusion returned %d tables.', len(hits))
+        logger.debug('Fusion returned %d tables.', len(hits))
         return [
             Candidate(uid, self.corpus.get(uid), rank, float(score))
             for rank, (uid, score) in enumerate(hits, 1)

@@ -12,7 +12,7 @@ from pathlib import Path
 from time import perf_counter
 
 from table_retrieval.data import RESULTS_DIR, digest, load_json, load_queries, write_json, write_predictions
-from table_retrieval.search import build_pipeline, load_config
+from table_retrieval.search import TableSearcher, load_config
 
 SETTINGS = Path(__file__).with_name('settings.json')
 
@@ -22,11 +22,10 @@ def predictions(engine, queries, config):
     for position, item in enumerate(queries, 1):
         query_id = str(item['query_id'])
         try:
-            result = engine.search(item['query'], config['table_top_k'],
-                                   cell_top_k=config['cell_top_k'], query_id=query_id)
+            result = engine.search(item['query'], config['table_top_k'], query_id=query_id)
         except Exception as error:
             result = {'query_id': query_id, 'query': item['query'], 'status': 'error',
-                      'tables': [], 'cells': [],
+                      'tables': [],
                       'errors': [{'error': str(error), 'error_type': type(error).__name__}]}
         print(f"{position}/{len(queries)} {query_id}: {result['status']}", flush=True)
         yield result
@@ -53,19 +52,12 @@ def run(input_path, *, config_path=SETTINGS, output=None, device=None):
             'configuration': config, 'questions': len(queries),
             'scope': 'retrieval only; no router, rewriting, judge, training or relevance labels',
         })
-        checkpoint = Path(config['stage2_checkpoint'])
-        if not checkpoint.is_dir():
+        if not (Path(config['stage1_index']) / 'prepared.json').is_file():
             raise FileNotFoundError('Download the saved models first: python -m table_retrieval.assets download')
-        write_json(output / 'checkpoint.json', {
-            'directory': str(checkpoint), 'sha256': {
-                name: digest(checkpoint / name) for name in (
-                    'config.json', 'model.safetensors', 'tokenizer.json', 'tokenizer_config.json')},
-        })
         loading = perf_counter()
-        engine = build_pipeline(config)
+        engine = TableSearcher.from_config(config)
         summary['load_seconds'] = perf_counter() - loading
-        write_json(output / 'retrieval_settings.json', engine.configuration(
-            config['table_top_k'], config['cell_top_k']))
+        write_json(output / 'retrieval_settings.json', engine.configuration(config['table_top_k']))
         count, failed = write_predictions(output / 'predictions.jsonl',
                                            predictions(engine, queries, config))
         if hashes != {'input': digest(input_path), 'settings': digest(config_path)}:

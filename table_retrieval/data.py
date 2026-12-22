@@ -1,5 +1,5 @@
 """Shared helpers for table retrieval: dataset paths, ids, JSON and run files, devices,
-and the Candidate record that carries a table from Stage 1 to Stage 2.
+and the Candidate record for a table the search found.
 """
 
 from collections import defaultdict
@@ -17,7 +17,7 @@ RESULTS_DIR = Path(__file__).resolve().parents[1] / 'results'
 
 
 def table_split_paths(data_dir=DEFAULT_DATA_DIR, split='val'):
-    """Find the original v2 questions, table judgments, and matched-cell labels."""
+    """Find the v2 questions and table labels of a split."""
     if split not in ('train', 'val', 'test'):
         raise ValueError('Choose split train, val or test.')
     data_dir = Path(data_dir).resolve()
@@ -26,7 +26,6 @@ def table_split_paths(data_dir=DEFAULT_DATA_DIR, split='val'):
     return {
         'queries': data_dir / f'{title}.json',
         'qrels': data_dir / f'{title}_table_qrels{suffix}.tsv',
-        'cells': data_dir / f'{title}_matched_cells{suffix}.tsv',
     }
 
 
@@ -34,13 +33,13 @@ def resolve_device(requested):
     """Turn "auto" into a real device and reject devices that do not exist."""
     import torch
     if not isinstance(requested, str) or not requested.strip():
-        raise ValueError('Stage 1 device must be a nonempty string or "auto".')
+        raise ValueError('The device must be a nonempty string or "auto".')
     if requested == 'auto':
         return 'cuda:1' if torch.cuda.device_count() >= 2 else 'cuda:0' if torch.cuda.is_available() else 'cpu'
     try:
         parsed = torch.device(requested)
     except (RuntimeError, TypeError) as error:
-        raise ValueError(f'Invalid Stage 1 device: {requested!r}') from error
+        raise ValueError(f'Invalid device: {requested!r}') from error
     if parsed.type == 'cuda':
         if not torch.cuda.is_available():
             raise RuntimeError(f'CUDA device requested but CUDA is unavailable: {requested}')
@@ -151,19 +150,17 @@ def read_run(path):
     return {qid: [(uid, score) for _, uid, score in sorted(hits)] for qid, hits in result.items()}
 
 
-COORDINATES = 'one-based source r{row}c{column}; Corpus.json rows[row-1][column-1], including header rows'
-SCHEMA_VERSION = '4.0'
+SCHEMA_VERSION = '5.0'   # 5.0: tables only (4.0 also had ranked cells)
 
-# Represents a table passed from Stage 1 retrieval into Stage 2.
 @dataclass
 class Candidate:
-    """A table passed between stages, with optional retrieval rank and score."""
+    """A table found by the search, with its corpus record, rank and score."""
     table_id: str
     table: Optional[dict]
     retrieval_rank: Optional[int] = None
     retrieval_score: Optional[float] = None
     
-    # makes sure malformed candidates don't enter Stage 2.
+    # Refuse malformed records early.
     def __post_init__(self):
         if not isinstance(self.table_id, str) or not self.table_id:
             raise ValueError('Candidate table_id must be nonempty text.')

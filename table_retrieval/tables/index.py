@@ -196,7 +196,7 @@ def load_search_corpus(index):
         if corpus_path is None:
             searched = ', '.join(str(path) for path in candidates)
             raise FileNotFoundError(
-                f'Stage 1 corpus not found. Index records {recorded!s}; searched: {searched}')
+                f'Table corpus not found. Index records {recorded!s}; searched: {searched}')
     if metadata.get('corpus_sha256') and digest(corpus_path) != metadata['corpus_sha256']:
         raise ValueError(f'Corpus changed since indexing: {corpus_path}')
     return load_corpus(corpus_path)

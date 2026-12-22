@@ -5,8 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "scientific-table-retrieval"
 version = "0.1.0"
-description = "Two-stage scientific table and evidence-cell retrieval"
-readme = "table_retrieval/README.md"
+description = "Answering questions about scientific papers from their tables, figures and text"
+readme = "README.md"
 requires-python = ">=3.10"
 # Library versions live only in requirements.txt; setup.sh installs them first.
 
@@ -24,7 +24,6 @@ include = [
   "router.rewrite",
   "table_retrieval",
   "table_retrieval.tables",
-  "table_retrieval.cells",
   "table_retrieval.experiments",
 ]
 exclude = [
@@ -38,4 +37,3 @@ router = ["settings.json", "release.json"]
 table_retrieval = ["settings.json", "release.json", "reranker_release.json"]
 figure_retrieval = ["release.json"]
 text_retrieval = ["release.json"]
-"table_retrieval.experiments" = ["cell_config.json"]

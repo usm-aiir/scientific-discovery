@@ -23,7 +23,7 @@ question ──► router ──► table search  ─┐
 | Folder | What it does | Read more |
 |---|---|---|
 | `router/` | picks the sources and runs the searches | [router/README.md](router/README.md) |
-| `table_retrieval/` | finds tables, then the cells that answer the question | [table_retrieval/README.md](table_retrieval/README.md) |
+| `table_retrieval/` | finds tables | [table_retrieval/README.md](table_retrieval/README.md) |
 | `figure_retrieval/` | finds figures by looking at the images | [figure_retrieval/README.md](figure_retrieval/README.md) |
 | `text_retrieval/` | finds paragraphs | [text_retrieval/README.md](text_retrieval/README.md) |
 | `Orchestrator/` | keeps the relevant items | [Orchestrator/README.md](Orchestrator/README.md) |
@@ -60,7 +60,7 @@ our fine-tuned models from the GitHub releases:
 
 ```bash
 python -m router.assets download            # router model and routing data
-python -m table_retrieval.assets download   # table index, reranker and cell model
+python -m table_retrieval.assets download   # table index and reranker
 python -m figure_retrieval.assets download  # fine-tuned figure model
 python -m text_retrieval.assets download    # fine-tuned paragraph model
 ```

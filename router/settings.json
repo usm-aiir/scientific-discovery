@@ -2,12 +2,8 @@
   "router_checkpoint": "model/modernbert_v2",
   "router_cutoff": 0.02,
   "stage1_index": "../table_retrieval/model/index",
-  "stage2_checkpoint": "../table_retrieval/model/cell_model",
   "stage1_rerank": true,
-  "stage2_max_length": 512,
   "table_top_k": 5,
-  "cell_top_k": 5,
-  "table_source_dir": null,
   "table_html_dirs": [
     "/mnt/netstore1_home/behrooz.mansouri/SciDis/25_03/HTMLs",
     "/mnt/netstore1_home/behrooz.mansouri/SciDis/25_04/HTMLs",

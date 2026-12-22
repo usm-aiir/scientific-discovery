@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create one isolated environment for both retrieval stages.
+# Create one isolated environment for the table experiments.
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
