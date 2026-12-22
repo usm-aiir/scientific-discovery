@@ -1,28 +1,13 @@
 # Scores a finished run_batch folder against the validation or test labels.
 import argparse
 import json
-import math
 from pathlib import Path
 
 from table_retrieval.data import DEFAULT_DATA_DIR, RESULTS_DIR, digest, load_corpus, load_json, table_split_paths, write_json
-from table_retrieval.experiments.stage2_bge.dataset import load_split
-from table_retrieval.experiments.stage2_bge.metrics import score_queries
+from table_retrieval.experiments.cell_data import load_split
+from table_retrieval.metrics import score_queries, table_scores_per_question
 
 CUTOFF = 5
-
-
-# Averages table precision, recall and binary nDCG per question, as in Stage 1 evaluation.
-def score_tables(records):
-    precision = recall = ndcg = 0.0
-    for record in records:
-        gold = {table for table, _ in record['gold']}
-        tables = record['candidate_table_ids']
-        precision += len(set(tables) & gold) / CUTOFF
-        recall += len(set(tables) & gold) / len(gold)
-        dcg = sum(1 / math.log2(rank + 1) for rank, table in enumerate(tables, 1) if table in gold)
-        ndcg += dcg / sum(1 / math.log2(rank + 1) for rank in range(1, min(CUTOFF, len(gold)) + 1))
-    count = len(records)
-    return {'precision@5': precision / count, 'recall@5': recall / count, 'ndcg@5': ndcg / count}
 
 
 # Finds the newest completed run_batch folder.
@@ -77,7 +62,7 @@ def evaluate(run_dir, data_dir=DEFAULT_DATA_DIR):
             'mrr@5': cells['mrr'],
             'correct_cells': cells['correct_cells'], 'returned_cells': cells['returned_cells'],
         },
-        'tables': score_tables(records),
+        'tables': table_scores_per_question(records, CUTOFF),
         'labels_sha256': {name: digest(path) for name, path in table_split_paths(data_dir, split).items()},
         'corpus_sha256': digest(data_dir / 'Corpus.json'),
         'predictions_sha256': digest(run_dir / 'predictions.jsonl'),

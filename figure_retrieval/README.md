@@ -2,7 +2,7 @@
 
 Finds the scientific figures that answer a question, using **ColQwen2.5**, a model that reads images directly. It turns a question into many small vectors (one per word piece) and an image into many vectors (one per image patch). An image's score is MaxSim: for each question vector take the best-matching image vector, then add these up.
 
-We fine-tune the model with LoRA on our training questions. Searching for figures by their captions and citing paragraphs instead is done in [`text_retrieval/`](../text_retrieval/README.md) (`sbert_full_ranking.py --task figure`).
+We fine-tune the model with LoRA on our training questions. Searching for figures by their captions and citing paragraphs instead is done in [`text_retrieval/`](../text_retrieval/README.md) (`python -m text_retrieval.full_ranking --task figure`).
 
 ## How it fits together
 

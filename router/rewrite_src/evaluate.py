@@ -58,10 +58,10 @@ class Searchers:
     def __init__(self, config, sources, device):
         self.sources, self.cache = sources, {}
         if "table" in sources:
-            from table_retrieval.live.stage1.pipeline import RetrievalPipeline
+            from table_retrieval.tables.search import RetrievalPipeline
             self.table = RetrievalPipeline.from_index(config["stage1_index"], device, rerank=True)
         if "text" in sources:
-            from text_retrieval.live import TextSearcher
+            from text_retrieval.search import TextSearcher
             t = config["text"]
             self.text = TextSearcher(t["model"], t["vectors"], t["corpus_dirs"], device)
         if "figure" in sources:
@@ -73,8 +73,8 @@ class Searchers:
         key = (source, query)
         if key not in self.cache:
             if source == "table":
-                from table_retrieval.live.stage1.reranker import CANDIDATE_COUNT
-                from table_retrieval.live.stage1.retrieval import search_query
+                from table_retrieval.tables.reranker import CANDIDATE_COUNT
+                from table_retrieval.tables.search import search_query
                 t = self.table
                 self.cache[key] = search_query(query, t.retriever, t.resources, CANDIDATE_COUNT)
             else:
@@ -87,7 +87,7 @@ class Searchers:
         fused = rrf([self.first_stage(source, q) for q in queries], weights)
         if source != "table":
             return [item_id(source, d) for d, _ in fused[:DEPTH[source]]], {}
-        from table_retrieval.live.stage1.reranker import CANDIDATE_COUNT
+        from table_retrieval.tables.reranker import CANDIDATE_COUNT
         pool = fused[:CANDIDATE_COUNT]
         key = ("table-rerank", question, tuple(d for d, _ in pool))
         if key not in self.cache:

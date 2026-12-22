@@ -4,8 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
 
-from table_retrieval.data import RESULTS_DIR, digest, load_json, write_json, write_predictions
-from table_retrieval.experiments.stage1.evaluate import load_queries
+from table_retrieval.data import RESULTS_DIR, digest, load_json, load_queries, write_json, write_predictions
 from table_retrieval.search import build_pipeline, load_config
 
 SETTINGS = Path(__file__).with_name('settings.json')

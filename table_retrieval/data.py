@@ -1,5 +1,6 @@
-# Shared data structures and file utilities used across the retrieval system.
+"""Shared helpers: dataset paths, ids, JSON and TREC files, devices, and the Candidate record."""
 
+from collections import defaultdict
 from dataclasses import dataclass, asdict
 from typing import Optional
 import math
@@ -8,10 +9,7 @@ import json
 import re
 from pathlib import Path
 
-# Historical inspection scripts use this path; live retrieval reads configuration.
-DATA = Path("arxiv_data/SIGIRSciDis/tableGen/table_query_output")
-
-# Both experiment stages use this source unless another directory is supplied.
+# Behrooz's table dataset (corpus, questions and labels). Experiments read it by default.
 DEFAULT_DATA_DIR = Path('/mnt/netstore1_home/behrooz.mansouri/SciDis/tableGen/table_query_output_v2')
 RESULTS_DIR = Path(__file__).resolve().parents[1] / 'results'
 
@@ -28,6 +26,25 @@ def table_split_paths(data_dir=DEFAULT_DATA_DIR, split='val'):
         'qrels': data_dir / f'{title}_table_qrels{suffix}.tsv',
         'cells': data_dir / f'{title}_matched_cells{suffix}.tsv',
     }
+
+
+def resolve_device(requested):
+    """Turn "auto" into a real device and reject devices that do not exist."""
+    import torch
+    if not isinstance(requested, str) or not requested.strip():
+        raise ValueError('Stage 1 device must be a nonempty string or "auto".')
+    if requested == 'auto':
+        return 'cuda:1' if torch.cuda.device_count() >= 2 else 'cuda:0' if torch.cuda.is_available() else 'cpu'
+    try:
+        parsed = torch.device(requested)
+    except (RuntimeError, TypeError) as error:
+        raise ValueError(f'Invalid Stage 1 device: {requested!r}') from error
+    if parsed.type == 'cuda':
+        if not torch.cuda.is_available():
+            raise RuntimeError(f'CUDA device requested but CUDA is unavailable: {requested}')
+        if parsed.index is not None and parsed.index >= torch.cuda.device_count():
+            raise RuntimeError(f'CUDA device does not exist: {requested}')
+    return str(parsed)
 
 
 def load_json(path):
@@ -83,6 +100,53 @@ def load_corpus(path):
     if len(normalized) != len(set(normalized)):
         raise ValueError('Ambiguous corpus table IDs')
     return corpus
+
+
+def load_queries(path):
+    """Load a question file (a JSON list of query_id and query) and check the ids are unique."""
+    queries = load_json(path)
+    if not isinstance(queries, list) or not queries:
+        raise ValueError('Queries must be a nonempty list')
+
+    ids = set()
+    for query in queries:
+        if not isinstance(query, dict) or 'query_id' not in query or 'query' not in query:
+            raise ValueError('Each query needs query_id and query fields')
+
+        # Repeated IDs would mix results from different questions.
+        qid = check_id(query['query_id'])
+        if qid in ids:
+            raise ValueError('Queries must have unique IDs')
+        ids.add(qid)
+
+        if not isinstance(query['query'], str) or not query['query'].strip():
+            raise ValueError('Queries must contain nonempty text')
+    return queries
+
+
+def write_run(path, rankings, name):
+    """Save ranked tables as a TREC run file; never replace an existing file."""
+    path = Path(path)
+    temporary = path.with_suffix(path.suffix + '.tmp')
+    if path.exists():
+        raise ValueError(f'Existing rankings {path}; choose a new experiment/output path')
+
+    # Write to a temporary file, then rename it once saving is complete.
+    with temporary.open('x') as stream:
+        for qid, hits in rankings.items():
+            for rank, (uid, score) in enumerate(hits, 1):
+                # TREC format: question ID, placeholder, table ID, rank, score, run name.
+                stream.write(f'{qid} Q0 {uid} {rank} {score:.12g} {name}\n')
+    temporary.replace(path)
+
+
+def read_run(path):
+    """Load a TREC run file as {question id: [(table id, score), ...]} in rank order."""
+    result = defaultdict(list)
+    for line in Path(path).read_text().splitlines():
+        qid, _, uid, rank, score, _ = line.split()
+        result[qid].append((int(rank), uid, float(score)))
+    return {qid: [(uid, score) for _, uid, score in sorted(hits)] for qid, hits in result.items()}
 
 
 COORDINATES = 'one-based source r{row}c{column}; Corpus.json rows[row-1][column-1], including header rows'

@@ -1,81 +1,82 @@
-# Retrieval experiments
+# Table retrieval experiments
 
-Run table retrieval (Stage 1), then train and evaluate cell retrieval (Stage 2).
-Data can be found here:
+Build the Stage 1 index, score table search, and train and score the reranker and the cell model.
+Run everything from the repository root. All commands read Behrooz's dataset by default:
 
 ```text
 /mnt/netstore1_home/behrooz.mansouri/SciDis/tableGen/table_query_output_v2/
+  Corpus.json                        the tables
+  Train.json, Val.json, Test.json    questions (250 each for Val and Test)
+  {Split}_table_qrels.tsv            table labels (Test files end in .INSTRUCTOR_ONLY.tsv)
+  {Split}_matched_cells.tsv          cell labels
 ```
 
-Run the commands below from the repository root. The scripts also work from
-other directories when called by their full paths.
+Use Val for tuning and model choice. Score Test only for final numbers.
+Outputs go under the repository's `results/` folder; existing output folders are never overwritten.
 
-## Setup
+## Files
 
-Python 3.10 or newer is required. Setup tries `python3.10`, then `python3`.
+| File | What it does |
+|---|---|
+| `build_index.py` | Build the BM25 and BGE-M3 index from `Corpus.json` (2,048-token table text). |
+| `evaluate_tables.py` | Rank tables for Val or Test with `bm25`, `bge` or `fusion`, save `.run` files and `metrics.json`. |
+| `rerank_tables.py` | Rerank a saved fusion top 10 and compare top 5 before and after. |
+| `train_reranker.py` | Fine-tune the table reranker on the revised table questions (see its docstring). |
+| `cell_data.py` | Load questions, cell labels and Stage 1 tables; make training pairs. |
+| `train_cells.py` | Fine-tune the BGE-M3 cell model; settings in `cell_config.json`. |
+| `evaluate_cells.py` | Score a cell model on the tables of a saved Stage 1 run. |
+| `setup.sh`, `run_all.sh`, `run_tables.sh`, `run_cells.sh` | Make a separate venv and run every step in order. |
+
+## Stage 1: tables
 
 ```bash
-bash table_retrieval/experiments/scripts/setup.sh
+python -m table_retrieval.experiments.build_index            # once -> results/stage1/index
+python -m table_retrieval.experiments.evaluate_tables        # Val  -> results/stage1/val
+python -m table_retrieval.experiments.evaluate_tables --split test
 ```
 
-This creates `table_retrieval/experiments/.venv`, installs the pinned dependencies
-from the root `requirements.txt`, installs the retrieval package, and checks the
-dependencies. The run scripts below require this environment. The individual
-Python commands in the stage guides also work in the `table-retrieval`
-environment from the root `setup.sh`.
+Each retriever keeps 100 candidates; fusion uses reciprocal-rank fusion with constant 60.
+Precision, recall and nDCG use the top 10 (`--k`); MRR uses the whole saved ranking.
+Questions with no relevant table are left out of the averages and listed.
+To rescore saved rankings without loading models, add `--rankings results/stage1/val --output <new folder>`.
 
-To select another Python executable, set `PYTHON` when running setup:
+Rerank a saved fusion run (the live system reranks the fusion top 10 and keeps 5):
 
 ```bash
-PYTHON=/path/to/python3.10 bash table_retrieval/experiments/scripts/setup.sh
+D=/mnt/netstore1_home/behrooz.mansouri/SciDis/tableGen/table_query_output_v2
+python -m table_retrieval.experiments.rerank_tables \
+  --rankings results/stage1/val --queries $D/Val.json \
+  --qrels $D/Val_table_qrels.tsv --output results/stage1/val_reranked
 ```
+
+Fine-tune the reranker (the live one is `model/reranker`; Val nDCG@5 0.897 vs 0.843 for the pretrained one):
+
+```bash
+python -m table_retrieval.experiments.train_reranker --output <new folder>
+```
+
+## Stage 2: cells
+
+Cell training and scoring read a saved Stage 1 run, `results/stage1/val/fusion.run` by default.
+The released cell model was trained and scored on the reranked run, so pass that to reproduce it:
+
+```bash
+python -m table_retrieval.experiments.train_cells \
+  --val-stage1-run results/stage1/val_reranked/reranked.run       # -> results/stage2_bge/train
+python -m table_retrieval.experiments.evaluate_cells --checkpoint results/stage2_bge/train \
+  --stage1-run results/stage1/val_reranked/reranked.run           # -> results/stage2_bge/val_trained
+```
+
+Without `--checkpoint`, `evaluate_cells` scores the pretrained BGE-M3. Add `--split test` for Test.
+Each positive cell is trained against four negatives from that question's tables judged irrelevant;
+the epoch with the best Val nDCG@5 is kept. `--check-data` checks the inputs without loading a model.
 
 ## Run everything
 
 ```bash
-bash table_retrieval/experiments/scripts/run_all.sh
+bash table_retrieval/experiments/setup.sh     # makes table_retrieval/experiments/.venv
+bash table_retrieval/experiments/run_all.sh   # run_tables.sh, then run_cells.sh
 ```
 
-This runs Stage 1 followed by Stage 2, stopping if any step fails.
-
-To run the stages separately:
-
-```bash
-bash table_retrieval/experiments/scripts/run_stage1.sh
-bash table_retrieval/experiments/scripts/run_stage2.sh
-```
-
-- **Stage 1:** build the BM25/BGE index, then evaluate validation and test questions.
-  A completed index is reused.
-- **Stage 2:** train BGE using training data and validation-based checkpoint
-  selection, then evaluate pretrained and selected models on validation and test.
-  It requires the completed Stage 1 rankings.
-
-The scripts do not rerank tables. The released model used reranked Stage 1
-rankings; see [Stage 1 reranking](stage1/README.md#rerank) and the
-[Stage 2 guide](stage2_bge/README.md#data) to reproduce it.
-
-## Results
-
-Results are saved under the repository's `results/` folder:
-
-| Folder | Contents |
-|---|---|
-| `stage1/index/` | Reusable table index. |
-| `stage1/val/`, `stage1/test/` | Table rankings and `metrics.json`. |
-| `stage2_bge/train/` | Checkpoints and training history. |
-| `stage2_bge/val_pretrained/`, `stage2_bge/val_trained/` | Validation predictions and metrics. |
-| `stage2_bge/test_pretrained/`, `stage2_bge/test_trained/` | Test predictions and metrics. |
-
-Each evaluation saves one aggregate `metrics.json`, including MRR. Per-query
-scores are omitted; ranking and prediction files retain the detailed results.
-Existing Stage 2 output folders are protected. Choose a new results directory
-for another full run.
-
-For individual Python commands and file overrides, first activate the environment:
-
-```bash
-source table_retrieval/experiments/.venv/bin/activate
-```
-
-See the [Stage 1](stage1/README.md) and [Stage 2](stage2_bge/README.md) instructions.
+The scripts do not rerank. `EXPERIMENT_RESULTS_DIR`, `EXPERIMENT_DATA_DIR` and
+`EXPERIMENT_DEVICE` change the output folder, dataset and device.

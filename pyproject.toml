@@ -23,15 +23,11 @@ include = [
   "rewrite_src",
   "pipeline",
   "table_retrieval",
-  "table_retrieval.live*",
+  "table_retrieval.tables",
+  "table_retrieval.cells",
   "table_retrieval.experiments",
-  "table_retrieval.experiments.stage1*",
-  "table_retrieval.experiments.stage2_bge*",
 ]
 exclude = [
-  "table_retrieval.live.*tests*",
-  "table_retrieval.experiments.*.tests*",
-  "table_retrieval.experiments.tests*",
   "table_retrieval.tests*",
 ]
 namespaces = true
@@ -39,5 +35,5 @@ namespaces = true
 [tool.setuptools.package-data]
 Orchestrator = ["settings.json"]
 pipeline = ["settings.json", "release.json"]
-table_retrieval = ["config.example.json", "settings.json", "release.json"]
-"table_retrieval.experiments.stage2_bge" = ["config.json"]
+table_retrieval = ["settings.json", "release.json"]
+"table_retrieval.experiments" = ["cell_config.json"]

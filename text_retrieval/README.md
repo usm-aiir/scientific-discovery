@@ -1,117 +1,82 @@
 # Text retrieval
 
-Find the paragraphs (or figures, through their text) that answer a question, using Sentence-BERT.
+Finds the paragraphs that answer a question, using Sentence-BERT (`all-mpnet-base-v2`). The model turns a question and a paragraph into one vector each, and the score is their cosine similarity. Every question is searched against the **whole** corpus of about 3.4M paragraphs. We fine-tune the model on our training questions.
 
-- **Stage 1, bi-encoder:** `all-mpnet-base-v2` turns every question and every document into one vector and ranks documents by cosine similarity. It searches the **whole** collection (about 3.4M paragraphs), not just the judged ones.
-- **Fine-tuning:** the same model trained on our training questions, so relevant documents score higher.
-- **Stage 2, cross-encoder (optional):** re-reads the question together with each of the top 100 results and re-sorts them.
+The same code can also find figures through their text (`--task figure`): each figure becomes its caption plus up to 5 paragraphs that cite it.
 
-All scripts write TREC run files (`query_id Q0 doc_id rank score tag`) that can be scored against the qrels.
-
-## Set up the environment
-
-Use the shared repository environment (`bash setup.sh` at the repository root, then
-`conda activate table-retrieval`); every version is pinned in the root `requirements.txt`.
-Check that it worked (should print `True`):
+## How it fits together
 
 ```
-python -c "import torch, sentence_transformers; print(torch.cuda.is_available())"
+full_ranking.py   pretrained model -> full ranking on Test
+                  fine-tune on Train (best checkpoint on Val) -> best_sbert_model/
+                  fine-tuned model -> full ranking on Test, and the comparison
+                  (the corpus vectors of each model are cached on disk)
+        |
+search.py         live search for one question over the cached vectors (the router calls TextSearcher)
 ```
 
-Needs Linux with an NVIDIA GPU.
+## Files
+
+| File | What it does |
+|---|---|
+| `search.py` | Live paragraph search used by the router (`TextSearcher`) |
+| `full_ranking.py` | The whole experiment in one command (below) |
+| `data.py` | Data locations, reading the corpus, questions, labels, run files |
+| `rank.py` | Encoding the corpus into the vector cache, exact full ranking, and the scores (nDCG, MRR, Recall, P@5) |
+| `train.py` | Training triplets, the validation pool, fine-tuning, the loss plot |
+| `tests/` | `python -m pytest text_retrieval/tests` (CPU only) |
+
+Run them as modules from the repository folder, e.g. `python -m text_retrieval.full_ranking --help`.
+
+## Setup
+
+Use the shared environment (`bash setup.sh` at the repository root). All versions are in the root `requirements.txt`. An NVIDIA GPU is needed. Models download to `<netstore>/HF`.
 
 ## Data
-
-Questions and labels are the revised set in `SciDis_Queries_Revised`; the corpus is in
-Behrooz's directory (`SciDis` = `/mnt/netstore1_home/behrooz.mansouri/SciDis`):
 
 | What | Where |
 |---|---|
 | Questions | `SciDis/SciDis_Queries_Revised/{Train,Val,Test}_Paragraph.json` (`query_id` like `P_2001`, `query`) |
-| Relevance labels | `SciDis/SciDis_Queries_Revised/{Train,Val,Test}_Paragraph_qrels.tsv` (grades 2 / 1 / 0) |
+| Labels | `SciDis/SciDis_Queries_Revised/{Train,Val,Test}_Paragraph_qrels.tsv` (grades 2 / 1 / 0), see Known issues |
 | Paragraphs | `SciDis/25_0X/paragraphs/<paper_id>.json`, one document per paragraph (id like `2504.00001_12`) |
-| Figure questions | `SciDis/SciDis_Queries_Revised/{Train,Val,Test}_Figure.json` |
-| Figure labels | `<netstore>/scidis_revised/figure/{Split}_Figure_qrels.tsv`, written by `figure_retrieval/prepare_labels.py` |
-| Figure text | `SciDis/25_0X/figures/<paper_id>.json`: caption + `figure_references` |
+| Figure questions and labels | `SciDis_Queries_Revised/{Split}_Figure.json`, `<netstore>/scidis_revised/figure/{Split}_Figure_qrels.tsv` (from `figure_retrieval/prepare_labels.py`) |
+| Figure text | `SciDis/25_0X/figures/<paper_id>.json`: caption and `figure_references` |
 
-The revised questions are the original `textGen` / `figureGen` questions and splits with
-human-revised wording; the paragraph labels were judged again. `<netstore>` is `~/netstore1`
-where it exists, otherwise `/mnt/netstore1_home/<user>`; outputs default to
-`<netstore>/text_retrieval` and model downloads to `<netstore>/HF`.
+`SciDis` is `/mnt/netstore1_home/behrooz.mansouri/SciDis`; `<netstore>` is `~/netstore1` where it exists, otherwise `/mnt/netstore1_home/<user>`. To use other folders, set `SCIDIS_ROOT`, `SCIDIS_QUERIES`, `FIGURE_QRELS_DIR` or `TEXT_OUT_ROOT` (outputs, default `<netstore>/text_retrieval`), or pass `--corpus`, `--data_dir`, `--{train,val,test}_json`, `--{train,val,test}_qrels`, `--out_dir`. The script prints the files it will use before it starts.
 
-### Using your own data or output folders
-
-The defaults above work as they are. To use other folders, either set the two main folders for every script at once:
+## Run the experiment
 
 ```
-export SCIDIS_ROOT=/path/to/SciDis          # corpus
-export SCIDIS_QUERIES=/path/to/questions    # questions and paragraph labels (default: the revised set)
-export FIGURE_QRELS_DIR=/path/to/labels     # figure labels with F_ ids (--task figure)
-export TEXT_OUT_ROOT=/path/to/my_outputs    # runs, models and caches (default <netstore>/text_retrieval)
+CUDA_VISIBLE_DEVICES=0 python -m text_retrieval.full_ranking --task paragraph
+CUDA_VISIBLE_DEVICES=0 python -m text_retrieval.full_ranking --task figure
 ```
 
-or point to individual files with flags:
+- **Training:** (question, better, worse) triplets from the graded labels (2 > 1, 2 > 0, 1 > 0), MultipleNegativesRankingLoss, 5 epochs. The epoch with the best Val nDCG@10 (each Val question against its labeled paragraphs plus 20,000 random ones) is kept.
+- **Output** in `<netstore>/text_retrieval/full_ranking/<task>/`: `run_test_pretrained.trec`, `run_test_finetuned.trec`, `best_sbert_model/`, `loss_curve.png`, `results.json`.
+- `--skip_pretrained` skips the pretrained run; `--top_k` sets how many results are kept per question (default 100).
+- The corpus vectors go to `<netstore>/text_retrieval/embedding_cache/emb_<model>__<task>_len384__fp16/`. Encoding 3.4M paragraphs takes about an hour once per model; a stopped run continues where it was.
 
-| Script | Path flags |
-|---|---|
-| `text_retrieval.py` | `--corpus`, `--query_json`, `--qrels`, `--output`, `--cache_dir` |
-| `train_text_retriever.py` | `--corpus`, `--train_json`, `--train_qrels`, `--val_json`, `--val_qrels`, `--output_dir` |
-| `rerank_crossencoder.py` | `--run`, `--corpus`, `--query_json`, `--qrels`, `--output` |
-| `sbert_full_ranking.py` | `--data_dir`, `--train_json`, `--val_json`, `--test_json`, `--train_qrels`, `--val_qrels`, `--test_qrels`, `--corpus`, `--out_dir` |
+## Live search
 
-`sbert_full_ranking.py` prints the data files it will use before it starts, so you can check them.
+The router reads `text.model` and `text.vectors` from `router/pipeline/settings.json`: the fine-tuned model `full_ranking/paragraph_revised_v1/best_sbert_model` and its cached vectors (about 5 GB, all on one GPU). Live search gives the same Val nDCG@10 as the full ranking (0.597).
 
-## Option A: everything in one script (recommended)
+## Results (revised questions, paragraphs, full ranking)
 
-`sbert_full_ranking.py` does the pretrained run, the fine-tuning and the fine-tuned run, all with full ranking on Test:
-
-```
-python sbert_full_ranking.py --task paragraph
-python sbert_full_ranking.py --task figure
-```
-
-- **Training:** (question, more relevant, less relevant) triplets from the graded qrels (2 > 1, 2 > 0, 1 > 0), MultipleNegativesRankingLoss, 5 epochs; the best epoch on Val is kept.
-- **Output** (in `<netstore>/text_retrieval/full_ranking/<task>/`): `run_test_pretrained.trec`, `run_test_finetuned.trec`, `best_sbert_model/`, `loss_curve.png`, `results.json` (nDCG@10, MRR, Recall@10/100, P@5).
-- `--skip_pretrained` skips the pretrained run; `--test_qrels` points to a different Test qrels file; `--top_k` sets how many results are kept per question (default 100).
-- Corpus vectors are cached in chunks, so an interrupted run resumes where it stopped.
-
-## Option B: step by step (paragraphs)
-
-**1. Pretrained retrieval** over all paragraphs:
-
-```
-python text_retrieval.py --output ~/netstore1/text_retrieval/runs/pretrained_test.trec
-```
-
-**2. Fine-tune** on Train, validating on Val (`--hard_negatives` adds a same-paper negative to each example):
-
-```
-python train_text_retriever.py --output_dir ~/netstore1/text_retrieval/models/mpnet_ft
-```
-
-Checkpoints are saved during training as `checkpoint-<step>/`; the checkpoint that scores best on Val is saved as `final/`. Use `final/` for retrieval.
-
-**3. Fine-tuned retrieval:**
-
-```
-python text_retrieval.py --model ~/netstore1/text_retrieval/models/mpnet_ft/final \
-                         --output ~/netstore1/text_retrieval/runs/mpnet_ft_test.trec
-```
-
-**4. (Optional) re-rank** the top 100 with a cross-encoder:
-
-```
-python rerank_crossencoder.py --run ~/netstore1/text_retrieval/runs/mpnet_ft_test.trec \
-                              --output ~/netstore1/text_retrieval/runs/mpnet_ft_ce_test.trec
-```
-
-`train_text_retriever.py` and `rerank_crossencoder.py` import from `text_retrieval.py`, so keep the three files in the same folder.
-
-## Earlier results (original questions and labels; paragraphs, Test set, full ranking)
-
-| Model | MRR | nDCG@5 | P@5 |
+| Model | Val nDCG@10 | Val MRR | Val Recall@100 |
 |---|---|---|---|
-| Pretrained `all-mpnet-base-v2` | 0.753 | 0.504 | 0.373 |
-| Fine-tuned | **0.836** | **0.606** | **0.445** |
+| Pretrained `all-mpnet-base-v2` | 0.513 | 0.721 | 0.719 |
+| Fine-tuned (`paragraph_revised_v1`) | **0.597** | **0.823** | **0.725** |
 
-All improvements are significant (paired t-test, p < 0.05). The fine-tuned model is `models/mpnet_ft/final`, the best checkpoint on Val (step 100 of 1,074).
+From `<netstore>/text_retrieval/full_ranking/paragraph_revised_v1_val/results.json`.
+
+## Known issues
+
+- **The paragraph labels can't be read right now.** Since 2026-12-16 they are in `SciDis_Queries_Revised/qrel/`, a folder only Behrooz can open, so paragraph scoring and training stop with "file not found". Figure labels still work.
+
+## Old commands
+
+| Before | Now |
+|---|---|
+| `python sbert_full_ranking.py --task paragraph` | `python -m text_retrieval.full_ranking --task paragraph` |
+| `from text_retrieval.live import TextSearcher` | `from text_retrieval.search import TextSearcher` |
+| `text_retrieval.py`, `train_text_retriever.py`, `rerank_crossencoder.py` | removed (an older step-by-step version of the same experiment, never used on the revised data; in the git history) |

@@ -111,8 +111,8 @@ class TableRetriever:
 
     def column_headers(self, table_id, source):
         """{"columns", "header_rows"} recovered from the paper HTML, or {} if that fails."""
-        from table_retrieval.live.stage2.source import load_table_sources
-        from table_retrieval.live.stage2.structure import column_headers
+        from table_retrieval.cells.html import load_table_sources
+        from table_retrieval.cells.structure import column_headers
 
         for folder in self.html_dirs:
             try:
@@ -209,7 +209,7 @@ def build_source_retrievers(config, resolve_device, skip=()):
         searcher = FigureSearcher(section["index"], resolve_device(section["device"]))
         adapters["figure"] = ItemRetriever(searcher, section["top_k"])
     if "text" not in skip:
-        from text_retrieval.live import TextSearcher
+        from text_retrieval.search import TextSearcher
         section = config["text"]
         searcher = TextSearcher(section["model"], section["vectors"], section["corpus_dirs"],
                                 resolve_device(section["device"]))
@@ -230,8 +230,8 @@ class RoutedSearch:
     @classmethod
     def from_config(cls, config, *, retrievers=None):
         """Load the router and the three sources; a source with missing files is reported unavailable."""
-        from table_retrieval.live.stage1.artifacts import resolve_device
-        from table_retrieval.pipeline import EvidencePipeline
+        from table_retrieval.data import resolve_device
+        from table_retrieval.search import EvidencePipeline
 
         device = resolve_device(config["device"])
         router = ModernBERTRouter(config["router_checkpoint"], device, config.get("router_cutoff"))

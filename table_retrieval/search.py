@@ -1,11 +1,19 @@
-# Loads runtime configuration and runs the full Stage 1 → Stage 2 retrieval pipeline.
+"""Table retrieval for one question: Stage 1 finds tables, Stage 2 picks cells from them.
+
+    python -m table_retrieval.search "which model has the best F1 on SQuAD?"
+
+settings.json says which saved models to load and how many tables and cells to return.
+"""
 import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
+from time import perf_counter
 
-from .data import load_json
-from .pipeline import EvidencePipeline
-from .live.stage2.bge.model import DEFAULT_MODEL
+from .cells.model import DEFAULT_MODEL
+from .cells.search import create_pipeline
+from .data import SCHEMA_VERSION, load_json, resolve_device
+from .tables.search import RetrievalPipeline
 
 # Released runtime settings, shared with run_batch.py.
 DEFAULT_CONFIG = Path(__file__).with_name('settings.json')
@@ -29,7 +37,7 @@ def load_config(path=DEFAULT_CONFIG):
         if type(values[key]) is not int or values[key] < 1:
             raise ValueError(f'{key} must be a positive integer.')
     if values.get('stage1_rerank', False):
-        from .live.stage1.reranker import CANDIDATE_COUNT
+        from .tables.reranker import CANDIDATE_COUNT
         if values['table_top_k'] > CANDIDATE_COUNT:
             raise ValueError(f'Reranked table_top_k cannot exceed {CANDIDATE_COUNT}.')
     if not isinstance(values['device'], str) or not values['device'].strip():
@@ -41,6 +49,70 @@ def load_config(path=DEFAULT_CONFIG):
         if value is not None:
             values[key] = str((path.parent / value).resolve()) if not Path(value).is_absolute() else value
     return values
+
+class EvidencePipeline:
+    """Both stages, loaded once: search() goes from a question to tables and cells."""
+
+    def __init__(self, retrieval, cell_retrieval):
+        self.retrieval = retrieval
+        self.cell_retrieval = cell_retrieval
+
+    @classmethod
+    def from_artifacts(cls, stage1_index, checkpoint, device='auto', *, stage2_max_length,
+                       table_source_dir=None, stage1_rerank=False):
+        """Load the table index, the optional reranker and the cell model."""
+        device = resolve_device(device)
+        retrieval_options = {'rerank': True} if stage1_rerank else {}
+        retrieval = RetrievalPipeline.from_index(stage1_index, device, **retrieval_options)
+        options = {'table_source_dir': table_source_dir} if table_source_dir is not None else {}
+        cells = create_pipeline(checkpoint, device, max_length=stage2_max_length, **options)
+        return cls(retrieval, cells)
+
+    def configuration(self, table_top_k, cell_top_k):
+        return dict(
+            self.retrieval.provenance,
+            **self.cell_retrieval.provenance,
+            retriever='fusion',
+            table_top_k=table_top_k,
+            cell_top_k=cell_top_k,
+            cell_selection='global_top_k',
+        )
+
+    def search(self, query, table_top_k, *, cell_top_k, query_id=None, stage1_query=None):
+        """Return the Stage 1 tables and the top Stage 2 cells for a question.
+
+        stage1_query lets the router search tables with a rewritten question
+        while cells are still scored against the original one.
+        """
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError('Enter a nonempty question.')
+        if stage1_query is not None and (not isinstance(stage1_query, str) or not stage1_query.strip()):
+            raise ValueError('stage1_query must be nonempty text when supplied.')
+        started = perf_counter()
+        candidates = self.retrieval.search(query if stage1_query is None else stage1_query, table_top_k)
+        tables_retrieved = perf_counter()
+        evidence = self.cell_retrieval.rank(query, candidates, cell_top_k)
+        finished = perf_counter()
+        result = dict(
+            schema_version=SCHEMA_VERSION,
+            query_id=str(query_id) if query_id is not None else None,
+            query=query.strip(),
+            created_at_utc=datetime.now(timezone.utc).isoformat(),
+            configuration=self.configuration(table_top_k, cell_top_k),
+            timings={
+                'stage1_seconds': tables_retrieved - started,
+                'stage2_seconds': finished - tables_retrieved,
+                'total_seconds': finished - started,
+            },
+            status=evidence['status'],
+            tables=evidence['tables'],
+            cells=evidence['cells'],
+            errors=evidence['errors'],
+        )
+        if stage1_query is not None:
+            result['retrieval_queries'] = {'stage1': stage1_query, 'stage2': query}
+        return result
+
 
 # Builds the full Stage 1 and Stage 2 retrieval pipeline from config.
 def build_pipeline(config):
