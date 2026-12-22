@@ -13,7 +13,7 @@ fi
 SCIDIS="${SCIDIS_ROOT:-/mnt/netstore1_home/behrooz.mansouri/SciDis}"
 # Revised questions: the figureGen questions and splits with human-revised wording.
 QUERIES="${SCIDIS_QUERIES:-$SCIDIS/SciDis_Queries_Revised}"
-# Original whole-figure labels with the revised F_ ids (written by prepare_revised_qrels.py).
+# Original whole-figure labels with the revised F_ ids (written by prepare_labels.py).
 FIGURE_QRELS_DIR="${FIGURE_QRELS_DIR:-$NETSTORE/scidis_revised/figure}"
 # Space-separated; all folders are indexed into one corpus.
 IMAGE_DIRS="${IMAGE_DIRS:-$SCIDIS/25_03/figures/images $SCIDIS/25_04/figures/images $SCIDIS/25_05/figures/images}"

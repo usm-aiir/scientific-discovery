@@ -31,7 +31,7 @@ Behrooz's directory (`SciDis` = `/mnt/netstore1_home/behrooz.mansouri/SciDis`):
 | Relevance labels | `SciDis/SciDis_Queries_Revised/{Train,Val,Test}_Paragraph_qrels.tsv` (grades 2 / 1 / 0) |
 | Paragraphs | `SciDis/25_0X/paragraphs/<paper_id>.json`, one document per paragraph (id like `2504.00001_12`) |
 | Figure questions | `SciDis/SciDis_Queries_Revised/{Train,Val,Test}_Figure.json` |
-| Figure labels | `<netstore>/scidis_revised/figure/{Split}_Figure_qrels.tsv`, written by `figure_retrieval/prepare_revised_qrels.py` |
+| Figure labels | `<netstore>/scidis_revised/figure/{Split}_Figure_qrels.tsv`, written by `figure_retrieval/prepare_labels.py` |
 | Figure text | `SciDis/25_0X/figures/<paper_id>.json`: caption + `figure_references` |
 
 The revised questions are the original `textGen` / `figureGen` questions and splits with

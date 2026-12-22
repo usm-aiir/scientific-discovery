@@ -1,22 +1,18 @@
 """
-Per-query evaluation of ColQwen retrieval runs with ranx.
+Compare figure run files question by question (with ranx).
 
-Compares ColQwen runs on the revised Val (default) or Test questions and writes:
-  - overall mean metrics for every run
-  - a significance test between runs (paired t-test, via ranx.compare)
-  - a per-query CSV (one row per query, one column per run x metric, plus
-    fine-tuned minus baseline deltas, and each query's difficulty label)
-  - wins / losses / ties per query, and nDCG@10 broken down by difficulty
+Prints and writes:
+  - the mean scores of every run
+  - a paired t-test between the runs
+  - a CSV with one row per question (each run's scores, challenger minus baseline,
+    and the question's difficulty label)
+  - how many questions got better or worse, and nDCG@10 by difficulty
 
-Defaults point at the four runs run_2_2.sh writes for --split. Run from the
-folder that also contains eval_utils.py:
-    python evaluate_colqwen.py
-
-Compare other runs with --run NAME=PATH (repeatable), e.g.
-    python evaluate_colqwen.py --run pretrained_4bit=runs_2x2_Val/base_4bit.trec \
-                               --run lr1e5=runs_lr1e5/finetuned_4bit.trec \
-                               --baseline pretrained_4bit --challenger lr1e5
-Relative run paths are resolved against --data_dir.
+With no --run it compares the four runs evaluate/run_2x2.sh writes for --split:
+    python -m figure_retrieval.evaluate.compare
+Other runs (relative paths start at --data_dir):
+    python -m figure_retrieval.evaluate.compare --run base=runs_2x2_Val/base_4bit.trec \
+        --run lr1e5=runs_lr1e5/finetuned_4bit.trec --baseline base --challenger lr1e5
 """
 
 import argparse
@@ -31,7 +27,7 @@ warnings.filterwarnings("ignore")  # silence numba performance warnings from ran
 import pandas as pd
 from ranx import Qrels, Run, compare, evaluate
 
-from eval_utils import load_qrels, load_trec_run  # load_trec_run scores panels as their figure
+from ..data import load_qrels, load_trec_run  # load_trec_run counts panels as their figure
 
 
 SCIDIS = Path(os.environ.get("SCIDIS_ROOT", "/mnt/netstore1_home/behrooz.mansouri/SciDis"))
@@ -49,13 +45,13 @@ def netstore():
 
 
 def default_data_dir():
-    """Where run_2_2.sh and train_colqwen.sh write their outputs (relative run paths start here)."""
+    """Where run_2x2.sh and train.sh write their outputs (relative run paths start here)."""
     return Path(os.environ.get("FIGURE_OUT_ROOT", netstore() / "figure_retrieval"))
 
 
 FIGURE_QRELS_DIR = Path(os.environ.get("FIGURE_QRELS_DIR", netstore() / "scidis_revised" / "figure"))
 
-# The four runs written by run_2_2.sh for the chosen split.
+# The four runs written by run_2x2.sh for the chosen split.
 DEFAULT_RUNS = {
     "pretrained_bf16": "runs_2x2_{split}/base_bf16.trec",
     "pretrained_4bit": "runs_2x2_{split}/base_4bit.trec",
@@ -66,7 +62,7 @@ METRICS = ["ndcg@10", "mrr", "recall@10", "recall@100", "precision@10"]
 
 
 def load_query_info(json_path):
-    """query_id -> {label, num_source_figures} from Test.json (if available)."""
+    """query_id -> {label, num_source_figures} from the questions file, if it exists."""
     try:
         with open(json_path, encoding="utf-8") as f:
             data = json.load(f)
@@ -85,7 +81,7 @@ def load_query_info(json_path):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Per-query comparison of ColQwen TREC runs")
+    p = argparse.ArgumentParser(description="Compare figure run files question by question")
     p.add_argument("--data_dir", default=str(default_data_dir()),
                    help="Folder that relative --run paths start from")
     p.add_argument("--split", choices=("Val", "Test"), default="Val",
@@ -93,7 +89,7 @@ def main():
     p.add_argument("--qrels", default=None, help="Default: <FIGURE_QRELS_DIR>/<split>_Figure_qrels.tsv")
     p.add_argument("--queries", default=None, help="Default: <SCIDIS_QUERIES>/<split>_Figure.json")
     p.add_argument("--run", action="append", default=None, metavar="NAME=PATH",
-                   help="A run to include (repeatable). Default: the four run_2_2.sh runs for --split.")
+                   help="A run to include (repeatable). Default: the four run_2x2.sh runs for --split.")
     p.add_argument("--baseline", default="pretrained_4bit")
     p.add_argument("--challenger", default="finetuned_4bit")
     p.add_argument("--out", default="colqwen_per_query_metrics.csv")
@@ -129,9 +125,7 @@ def main():
     info = load_query_info(resolve(args.queries))
 
     # ---------------------------------------------------------------- overall
-    # make_comparable=True: queries absent from a run count as 0 instead of
-    # being silently dropped. Per-query scores are stored in run.scores keyed by
-    # query id, so nothing depends on ordering.
+    # make_comparable=True: a question missing from a run scores 0 instead of being dropped.
     print("\n" + "=" * 70)
     print("OVERALL (mean over all test queries)")
     print("=" * 70)

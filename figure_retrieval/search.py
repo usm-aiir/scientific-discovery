@@ -1,13 +1,13 @@
 """
-Live figure search: one question in, ranked whole figures out.
+Live figure search: one question in, ranked whole figures out. The router uses this.
 
-The full-corpus scan (colqwen_retrieval_finetuned.py --save_embeddings) saves every
-image's ColQwen vectors once. This module turns those shards into an 8-bit index
-that fits on one GPU and searches it exactly (MaxSim over every image) for each
-new question, so no image is read again.
+A corpus scan (evaluate/scan.py --save_embeddings) saves every image's ColQwen
+vectors once. "build" turns them into an 8-bit index that fits on one GPU; search
+then scores every image exactly (MaxSim) for each new question without reading
+any image again.
 
-    # once, after the scan: bf16 shards -> 8-bit index (about half the size)
-    python -m figure_retrieval.live build --vectors <scan>/finetuned_bf16 --output <index dir>
+    # once, after the scan: bf16 vectors -> 8-bit index (about half the size)
+    python -m figure_retrieval.search build --vectors <scan vectors> --output <new index folder>
 
     # search from Python
     searcher = FigureSearcher(index_dir, device="cuda:1")
@@ -31,10 +31,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-try:  # imported as figure_retrieval.live (router) or as a script inside this folder
-    from .eval_utils import IMAGE_EXTS, parent_figure_id
-except ImportError:
-    from eval_utils import IMAGE_EXTS, parent_figure_id
+from .data import IMAGE_EXTS, parent_figure_id
+from .model import DEFAULT_QUERY_PREFIX, load_colqwen, set_query_prefix
 
 MAX_REFERENCES = 5          # citing paragraphs kept per figure, as in text figure search
 MAX_CACHED_PAPERS = 2000    # paper files kept in memory for captions and titles
@@ -187,22 +185,15 @@ class FigureSearcher:
 
     def __init__(self, index_dir, device="cuda", model_name=None, lora_adapter=None,
                  candidates=200):
-        from colpali_engine.models import ColQwen2_5, ColQwen2_5_Processor
-        try:
-            from .colqwen_utils import DEFAULT_QUERY_PREFIX, apply_query_prefix
-        except ImportError:
-            from colqwen_utils import DEFAULT_QUERY_PREFIX, apply_query_prefix
-
         self.index = FigureIndex(index_dir, device)
         manifest = self.index.manifest
         source = lora_adapter or manifest.get("lora_adapter") or model_name or manifest["model_name"]
         if manifest.get("quantize_inference"):
             raise ValueError("The index was built with a 4-bit model; load the matching model.")
-        self.model = ColQwen2_5.from_pretrained(source, torch_dtype=torch.bfloat16,
-                                                device_map={"": self.index.device}).eval()
-        self.processor = ColQwen2_5_Processor.from_pretrained(source)
+        self.model, self.processor = load_colqwen(source, {"": self.index.device})
+        self.model.eval()
         self.query_prefix = manifest.get("query_prefix", DEFAULT_QUERY_PREFIX)
-        apply_query_prefix(self.processor, self.query_prefix)
+        set_query_prefix(self.processor, self.query_prefix)
         self.candidates = candidates
         self.provenance = {"index": str(Path(index_dir).resolve()), "model": source,
                            "query_prefix": self.query_prefix, "images": len(self.index)}
@@ -269,7 +260,7 @@ class FigureSearcher:
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    b = sub.add_parser("build", help="Convert a finished scan's vectors into an 8-bit index.")
+    b = sub.add_parser("build", help="Turn a finished scan's vectors into an 8-bit index.")
     b.add_argument("--vectors", required=True, help="Folder given to --save_embeddings (has manifest.json)")
     b.add_argument("--output", required=True, help="New index folder")
     args = parser.parse_args(argv)

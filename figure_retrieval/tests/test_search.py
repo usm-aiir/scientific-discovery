@@ -7,7 +7,7 @@ import pytest
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from figure_retrieval.live import FigureIndex, FigureSearcher, build_index  # noqa: E402
+from figure_retrieval.search import FigureIndex, FigureSearcher, build_index  # noqa: E402
 
 DIM = 16
 
@@ -20,7 +20,7 @@ def _vectors(n, seed):
 
 @pytest.fixture
 def scan(tmp_path):
-    """Two ranks' shards like colqwen_retrieval_finetuned.py --save_embeddings writes them."""
+    """Two GPUs' shards as evaluate/scan.py --save_embeddings writes them."""
     images = tmp_path / "25_03" / "figures" / "images"
     images.mkdir(parents=True)
     docs = {0: ["2503.00001_1", "2503.00001_2_a", "2503.00001_2_b"], 1: ["2503.00001_3", "2503.00002_1"]}

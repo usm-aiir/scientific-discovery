@@ -8,7 +8,7 @@ Adapted from arqmath_finetuning_trainer.py (same training recipe), with three
 changes for our data:
   1. Data readers: the revised Train/Val/Test questions (SciDis_Queries_Revised) +
      graded qrels TSVs (re-judged paragraph labels, or the original figure labels
-     with F_ ids from figure_retrieval/prepare_revised_qrels.py); corpus = paragraph
+     with F_ ids from figure_retrieval/prepare_labels.py); corpus = paragraph
      JSONs, or the per-paper figure JSONs in 25_0X/figures (text = caption + the
      file's "figure_references").
   2. Test retrieval is FULL RANKING: every test query is searched against the WHOLE

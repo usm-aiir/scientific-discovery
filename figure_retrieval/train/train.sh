@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # Fine-tune ColQwen2.5 on the revised Train questions and keep the adapter with the
-# best Val nDCG@10. Same recipe as Behrooz's FigSearch/run_pipeline.sh (global batch 32,
-# one same-paper hard negative, 3 epochs, lr 5e-5, 3,000 Val distractors), on every
-# visible GPU. Test is not touched; score it once at the end with run_2_2.sh.
+# best Val nDCG@10. Recipe: 32 questions per step, one same-paper hard negative each,
+# 3 epochs, lr 5e-5, 3,000 random distractors in validation, on every visible GPU.
+# Test is never used here; score it once at the end with evaluate/run_2x2.sh.
 #
-#   ./train_colqwen.sh                        # -> $NETSTORE/figure_retrieval/colqwen_<time>
-#   RUN_NAME=colqwen_lr1e-4 ./train_colqwen.sh --lr 1e-4
-#   CUDA_VISIBLE_DEVICES=0 ./train_colqwen.sh # one GPU
-# Extra arguments go straight to train_colqwen_qlora.py and override the recipe.
+#   ./train.sh                                   # -> $NETSTORE/figure_retrieval/colqwen_<time>
+#   RUN_NAME=colqwen_lr1e-4 ./train.sh --lr 1e-4 # extra arguments override the recipe
+#   CUDA_VISIBLE_DEVICES=0 ./train.sh            # one GPU
+# Small GPU? Fewer questions per step, accumulated over several steps:
+#   CUDA_VISIBLE_DEVICES=0 ./train.sh --train_batch_size 2 --hard_negatives 2 --grad_accum_steps 8
+# Every option: python -m figure_retrieval.train.train --help
 
 set -euo pipefail
-SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
-source "$SCRIPT_DIR/paths.sh"
+HERE="$(dirname "$(readlink -f "$0")")"
+source "$HERE/../paths.sh"
+cd "$HERE/../.."   # the repository folder, so python -m finds figure_retrieval
 
 RUN_NAME="${RUN_NAME:-colqwen_$(date +%Y%m%d_%H%M%S)}"
 OUTPUT_DIR="$OUT_ROOT/$RUN_NAME"
@@ -33,8 +36,7 @@ echo "Output    : $OUTPUT_DIR"
 echo "GPUs      : $NUM_GPUS   HF cache: $HF_HOME"
 echo
 
-python -m torch.distributed.run --standalone --nproc_per_node="$NUM_GPUS" \
-  "$SCRIPT_DIR/train_colqwen_qlora.py" \
+python -m torch.distributed.run --standalone --nproc_per_node="$NUM_GPUS" -m figure_retrieval.train.train \
   --image_dir $IMAGE_DIRS \
   --train_json "$QUERIES/Train_Figure.json" --train_qrels "$FIGURE_QRELS_DIR/Train_Figure_qrels.tsv" \
   --val_json "$QUERIES/Val_Figure.json" --val_qrels "$FIGURE_QRELS_DIR/Val_Figure_qrels.tsv" \

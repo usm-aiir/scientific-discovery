@@ -65,7 +65,7 @@ class Searchers:
             t = config["text"]
             self.text = TextSearcher(t["model"], t["vectors"], t["corpus_dirs"], device)
         if "figure" in sources:
-            from figure_retrieval.live import FigureSearcher
+            from figure_retrieval.search import FigureSearcher
             self.figure = FigureSearcher(config["figure"]["index"], device)
         self.provenance = {s: getattr(self, s).provenance for s in sources}
 

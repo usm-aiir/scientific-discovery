@@ -213,7 +213,7 @@ def main(argv=None):
     parser.add_argument('--index', type=Path, default=REPO / 'table_retrieval/model/index')
     parser.add_argument('--queries_dir', type=Path, default=QUERIES)
     parser.add_argument('--qrels_dir', type=Path, default=TABLE_QRELS,
-                        help='T_-prefixed labels from figure_retrieval/prepare_revised_qrels.py --modality table')
+                        help='T_-prefixed labels from figure_retrieval/prepare_labels.py --modality table')
     parser.add_argument('--depth', type=int, default=30, help='Fusion tables kept per question')
     parser.add_argument('--group_size', type=int, default=8, help='1 positive + this - 1 negatives')
     parser.add_argument('--epochs', type=int, default=2)

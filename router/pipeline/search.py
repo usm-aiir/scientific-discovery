@@ -204,7 +204,7 @@ def build_source_retrievers(config, resolve_device, skip=()):
     """Load the figure and text searchers named in the settings, except those in skip."""
     adapters = {}
     if "figure" not in skip:
-        from figure_retrieval.live import FigureSearcher
+        from figure_retrieval.search import FigureSearcher
         section = config["figure"]
         searcher = FigureSearcher(section["index"], resolve_device(section["device"]))
         adapters["figure"] = ItemRetriever(searcher, section["top_k"])

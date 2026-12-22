@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the base and fine-tuned models in both bf16 and 4-bit with the SAME
-# retrieval script, test set and qrels, then prints nDCG@10 for each.
+# Scores the base and fine-tuned models, each in bf16 and 4-bit, with the same
+# scan, questions and labels, then prints nDCG@10 for each.
 #
 #   base / bf16      base / 4-bit
 #   tuned / bf16     tuned / 4-bit
@@ -8,19 +8,21 @@
 # Data and output locations come from paths.sh (revised questions, F_-prefixed labels,
 # Behrooz's three image folders). Scores Val by default; use SPLIT=Test only for the
 # final comparison.
-#   ADAPTER=$NETSTORE/figure_retrieval/<run>/best_adapter ./run_2_2.sh
+#   ADAPTER=$NETSTORE/figure_retrieval/<run>/best_adapter ./run_2x2.sh
 # Run only some of the four runs (any of: base_bf16 finetuned_bf16 base_4bit finetuned_4bit):
-#   RUNS="base_bf16 base_4bit" ./run_2_2.sh
+#   RUNS="base_bf16 base_4bit" ./run_2x2.sh
 #
 # Save each run's image vectors (for later questions and the live search) with
 #   SAVE_EMBEDDINGS_DIR=$NETSTORE/figure_retrieval/<run>_vectors  (one sub-folder per run; ~52 GB each)
+# Compare the runs afterwards with: python -m figure_retrieval.evaluate.compare --split $SPLIT
 #
 # Note: each run scans the full image corpus, so this is four full scans.
 
 set -euo pipefail
 
-SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
-source "$SCRIPT_DIR/paths.sh"
+HERE="$(dirname "$(readlink -f "$0")")"
+source "$HERE/../paths.sh"
+cd "$HERE/../.."   # the repository folder, so python -m finds figure_retrieval
 
 SPLIT="${SPLIT:-Val}"
 QUERY_JSON="${QUERY_JSON:-$QUERIES/${SPLIT}_Figure.json}"
@@ -40,7 +42,6 @@ if [[ " $RUNS " == *" finetuned_"* ]]; then
   check_paths "$ADAPTER"
 fi
 
-echo "Scripts     : $SCRIPT_DIR"
 echo "Queries     : $QUERY_JSON"
 echo "Qrels       : $QRELS"
 echo "Images      : $IMAGE_DIRS"
@@ -64,7 +65,7 @@ for run in $RUNS; do
   if [ -n "$SAVE_EMBEDDINGS_DIR" ]; then FLAGS+=(--save_embeddings "$SAVE_EMBEDDINGS_DIR/$run"); fi
   echo "=== $run ==="
   # Re-running resumes automatically from this run's checkpoint, if one exists.
-  python "$SCRIPT_DIR/colqwen_retrieval_finetuned.py" \
+  python -m figure_retrieval.evaluate.scan \
     --query_json "$QUERY_JSON" --image_dir $IMAGE_DIRS --qrels "$QRELS" \
     "${FLAGS[@]}" \
     --output "$OUT_DIR/${run}.trec" \
