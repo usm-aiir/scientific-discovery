@@ -8,6 +8,11 @@
   "table_top_k": 5,
   "cell_top_k": 5,
   "table_source_dir": null,
+  "table_html_dirs": [
+    "/mnt/netstore1_home/behrooz.mansouri/SciDis/25_03/HTMLs",
+    "/mnt/netstore1_home/behrooz.mansouri/SciDis/25_04/HTMLs",
+    "/mnt/netstore1_home/behrooz.mansouri/SciDis/25_05/HTMLs"
+  ],
   "device": "auto",
   "figure": {
     "index": "/mnt/netstore1_home/aubin.mugisha/figure_retrieval/colqwen_revised_v1_index_int8",

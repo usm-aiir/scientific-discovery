@@ -98,6 +98,48 @@ def headers_for_column(header_rows, column):
                 labels.append(value)
     return labels
 
+def column_headers(table, sources):
+    """Full header of each column ("nuScenes > 25%") and the number of header rows.
+
+    Uses the paper HTML to undo merged header cells. Returns None unless the table matches
+    exactly one HTML table and every body row has one cell per column (rows holding only a
+    section label are allowed).
+    """
+    alignment, _ = find_alignment(table["rows"], sources)
+    if alignment is None:
+        return None
+    width = max(cell["col"] + cell.get("colspan", 1) for row in alignment["rows"] for cell in row)
+    first_body, _ = body_start(table, alignment)
+    # A header cell spanning some (not all) columns is split by the row below it,
+    # so that row is a header too ("nuScenes" over "LP | 1% | ... | 25%").
+    # A row whose only text is one cell spanning several columns is a section label ("HCN"),
+    # never a header row. One plain cell ("1K tokens/sec" under a column) can be a header.
+    def labelled(row):
+        filled = [cell for cell in row if text(cell["text"])]
+        return not (len(filled) == 1 and filled[0].get("colspan", 1) > 1)
+    rows = alignment["rows"]
+    for index, row in enumerate(rows[:4]):
+        if index >= (first_body or 1) + 1 and not any(cell.get("colspan", 1) > 1 for cell in rows[index - 1]):
+            break
+        if not labelled(row):
+            continue
+        if any(1 < cell.get("colspan", 1) < width and text(cell["text"]) for cell in row):
+            split = index + 1 < len(rows) and labelled(rows[index + 1])
+            first_body = max(first_body or 0, index + 2 if split else index + 1)
+    if not first_body or first_body >= len(alignment["rows"]):
+        return None
+    header_rows = alignment["rows"][:first_body]
+    for row in alignment["rows"][first_body:]:
+        columns = [cell["col"] for cell in row]
+        if columns == list(range(width)) and not any(cell.get("colspan", 1) > 1 for cell in row):
+            continue
+        if sum(bool(text(cell["text"])) for cell in row) > 1:
+            return None
+    columns = [" > ".join(headers_for_column(header_rows, column)) for column in range(width)]
+    if not any(columns):
+        return None
+    return {"columns": columns, "header_rows": first_body}
+
 # Extracts non-numeric row conditions from aligned source structure.
 def aligned_row_context(alignment, row, first_body, target):
     """Only named categorical prefixes, never neighboring numeric results."""

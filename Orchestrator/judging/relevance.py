@@ -23,16 +23,31 @@ MAX_IMAGE_SIDE = 1024
 YES, NO = ("yes", "Yes", "YES"), ("no", "No", "NO")
 
 
-def render_item(item):
-    """The item as text for the model, and whether it was cut."""
+def render_item(item, table_columns=False):
+    """The item as text for the model, and whether it was cut.
+
+    With table_columns, a table that has "columns" is shown with the full header of each column
+    instead of its raw header rows, and "|" inside cells becomes "/" so cells cannot run together.
+    The relevance judge was tuned without it.
+    """
     content, source = item["content"], item.get("source") or {}
     lines = []
     if source.get("paper_title"):
         lines.append(f"Paper: {source['paper_title']}")
     if item["modality"] == "table":
         lines.append(f"Table caption: {content.get('caption') or '(none)'}")
-        lines.append("Table rows (cells separated by |):")
-        lines += [" | ".join(str(cell) for cell in row) for row in content.get("rows") or []]
+        rows = content.get("rows") or []
+        if not table_columns:
+            lines.append("Table rows (cells separated by |):")
+            lines += [" | ".join(str(cell) for cell in row) for row in rows]
+        else:
+            def cells(row):
+                return " | ".join(str(cell).replace("|", "/") for cell in row)
+            if content.get("columns"):
+                lines.append(f"Columns: {cells(content['columns'])}")
+                rows = rows[content.get("header_rows", 0):]
+            lines.append("Table rows (cells separated by |):")
+            lines += [cells(row) for row in rows]
     elif item["modality"] == "figure":
         lines.append(f"Figure caption: {content.get('caption') or '(none)'}")
         for label, caption in (content.get("panel_captions") or {}).items():

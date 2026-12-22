@@ -53,7 +53,7 @@ def load_config(path=DEFAULT_CONFIG):
     }
     if not isinstance(config, dict):
         raise ValueError("Runtime configuration must be a JSON object")
-    optional = {"router_cutoff"}
+    optional = {"router_cutoff", "table_html_dirs"}
     if required - config.keys() or config.keys() - required - optional:
         raise ValueError(f"Configuration requires {sorted(required)}; optional: {sorted(optional)}")
     validate_cutoff(config.get("router_cutoff"))
@@ -74,6 +74,10 @@ def load_config(path=DEFAULT_CONFIG):
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{key} must be a nonempty artifact path")
         config[key] = str((path.parent / Path(value).expanduser()).resolve())
+    html_dirs = config.get("table_html_dirs", [])
+    if not isinstance(html_dirs, list) or not all(isinstance(d, str) and d.strip() for d in html_dirs):
+        raise ValueError("table_html_dirs must be a list of folder paths")
+    config["table_html_dirs"] = [str((path.parent / Path(d).expanduser()).resolve()) for d in html_dirs]
     for name in SOURCE_SECTIONS:
         config[name] = _resolve_section(name, config[name], path.parent)
     return config
@@ -98,11 +102,26 @@ class ModalityRetriever(Protocol):
 class TableRetriever:
     """Use table search and keep the cells and their source details."""
 
-    def __init__(self, pipeline, table_top_k, cell_top_k):
-        """Keep the table search system and how many tables and cells to return."""
+    def __init__(self, pipeline, table_top_k, cell_top_k, html_dirs=()):
+        """Keep the table search system, how many tables and cells to return, and paper HTML folders."""
         self.pipeline = pipeline
         self.table_top_k = table_top_k
         self.cell_top_k = cell_top_k
+        self.html_dirs = list(html_dirs)
+
+    def column_headers(self, table_id, source):
+        """{"columns", "header_rows"} recovered from the paper HTML, or {} if that fails."""
+        from table_retrieval.live.stage2.source import load_table_sources
+        from table_retrieval.live.stage2.structure import column_headers
+
+        for folder in self.html_dirs:
+            try:
+                sources, _ = load_table_sources(table_id, folder)
+                if sources:
+                    return column_headers(source, sources) or {}
+            except (OSError, ValueError):
+                return {}
+        return {}
 
     def search(self, query, *, query_id=None):
         """Find matching tables and cells, along with their paper details."""
@@ -120,7 +139,8 @@ class TableRetriever:
             items.append({
                 "item_id": table_id, "modality": "table", "rank": len(items) + 1,
                 "score": float(table["retrieval_score"]),
-                "content": {key: source[key] for key in TABLE_CONTENT if key in source},
+                "content": {**{key: source[key] for key in TABLE_CONTENT if key in source},
+                            **self.column_headers(table_id, source)},
                 "source": {key: source.get(key) for key in TABLE_SOURCE},
             })
         return {
@@ -226,7 +246,8 @@ class RoutedSearch:
                 table_source_dir=config["table_source_dir"],
                 stage1_rerank=config["stage1_rerank"],
             )
-            adapters["table"] = TableRetriever(pipeline, config["table_top_k"], config["cell_top_k"])
+            adapters["table"] = TableRetriever(pipeline, config["table_top_k"], config["cell_top_k"],
+                                               config.get("table_html_dirs", []))
         for name, adapter in build_source_retrievers(config, resolve_device, skip=set(adapters)).items():
             adapters[name] = adapter
         return cls(router, adapters)

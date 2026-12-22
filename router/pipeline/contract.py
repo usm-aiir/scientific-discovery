@@ -6,7 +6,9 @@ source. Each result lists ranked items in one shared shape:
     {"item_id": "2503.02283_4",   # the id that source's qrels use
      "modality": "table",         # table, figure or text
      "rank": 1, "score": 0.83,
-     "content": {...},            # what the source says (caption, rows, image, paragraph)
+     "content": {...},            # what the source says (caption, rows, image, paragraph);
+                                  # tables may add "columns" (full header of each column)
+                                  # and "header_rows" when the paper HTML gives them
      "source": {"paper_id": "2503.02283", ...}}
 
 Table, figure and paragraph ids overlap ("2503.00002_1" can be any of them), so an
