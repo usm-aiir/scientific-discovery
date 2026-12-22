@@ -1,6 +1,10 @@
 # Router model
 
-A ModernBERT classifier. It reads **only the question** and gives a probability to each of 7 routes:
+The model that decides which sources to search for a question. It reads only the question.
+
+## How it works
+
+The model (ModernBERT) picks between 7 routes, one for each combination of sources:
 
 | Route | Sources searched |
 |---|---|
@@ -8,66 +12,62 @@ A ModernBERT classifier. It reads **only the question** and gives a probability 
 | 4–6 | two of them |
 | 7 | all three |
 
-**How sources are picked:** each source gets a score equal to the sum of the probabilities of the routes that include it.
-Every source with a score of at least `router_cutoff` (0.02, set in `router/settings.json`) is searched.
-The top source is always searched.
+It gives each route a probability. A source's score is the total probability of the routes
+that include it, and every source scoring at least 0.02 is searched (the best source always
+is). The cutoff is set in `router/settings.json`.
 
-## Files
+A question can have more than one right route: if its answer is in both a table and a figure,
+either one is enough.
 
-| File | What it does |
+## What's in the folder
+
+| | |
 |---|---|
-| `train.py` | Trains the model |
-| `evaluate.py` | Scores the model on Val or Test, and picks the cutoff |
-| `model.py` | Creates, loads, trains and scores the model; `ModernBERTRouter` routes questions (used by `router/search.py`) |
-| `data.py` | Loading data, route names, the cutoff rule and the routing scores |
+| `model.py` | the model; `ModernBERTRouter` is what `router/search.py` uses |
+| `data.py` | the routes, reading the data, the cutoff rule and the scores |
+| `train.py`, `evaluate.py` | training and scoring |
 
-## Data and model (v2)
+## Common tasks
 
-The model is `model/modernbert_v2` and the data is `data/v2/`. Both come from `python -m router.assets download`.
+**Train a model.** It keeps the epoch with the best Val score and saves it under `router/model/`:
+
+```bash
+python -m router.routing.train --train-file router/data/v2/Train.json --val-file router/data/v2/Val.json --seed 42
+```
+
+**Score a model on Val** at the live cutoff:
+
+```bash
+python -m router.routing.evaluate --split Val --data-file router/data/v2/Val.json \
+    --checkpoint router/model/modernbert_v2 --cutoff 0.02
+```
+
+`--choose-cutoff` instead tries several cutoffs on Val and picks one.
+
+## Data
+
+The live model is `router/model/modernbert_v2`, trained on `router/data/v2/`. Both come from
+`python -m router.assets download`.
 
 | Split | Questions | Made from |
 |---|---:|---|
-| Train | 9,721 | Revised SciDis Train + old router Train (91 old questions removed because they overlap Val/Test) |
-| Val | 1,756 | Revised SciDis Val + old router Val |
-| Test | 1,000 | Revised SciDis Test |
+| Train | 9,721 | revised SciDis Train + the older router data |
+| Val | 1,756 | revised SciDis Val + the older router data |
+| Test | 1,000 | revised SciDis Test |
 
-`data/v2/manifest.json` lists the removed questions and the file checksums.
+91 older questions that overlapped with Val or Test were removed from Train; they are listed
+in `data/v2/manifest.json`.
 
-## Results (revised Test)
+## Current status
 
-*Coverage* = the router searched every source the question needs.
+On Test, how often the chosen sources included everything the question needs:
 
-| Setting | Coverage | Sources per question |
+| Setting | Questions covered | Sources searched |
 |---|---:|---:|
 | Search all three | 100% | 3.00 |
-| **v2, cutoff 0.02 (used)** | **98.9%** | **2.43** |
-| v2, cutoff 0.07 (old) | 95.9% | 2.09 |
-| v2, top route only | 79.1% | 1.45 |
-| v1, top route only | 43.9% | 1.04 |
+| **Live model, cutoff 0.02** | **98.9%** | **2.43** |
+| Live model, best route only | 79.1% | 1.45 |
+| Old model (v1), best route only | 43.9% | 1.04 |
 
-We also tried a model with a simple yes/no output for each source (3 seeds).
-It was no better (within 1 point of coverage), so we kept the 7-route model.
-
-## Reproduce
-
-Run from the repository root:
-
-```bash
-# 1. Train (keeps the epoch with the best Val score; epoch 2 for v2)
-python -m router.routing.train --train-file router/data/v2/Train.json --val-file router/data/v2/Val.json --seed 42
-
-# 2. Cutoff 0.02 was picked on Val: it loses under 1 nDCG@10 point against perfect routing
-
-# 3. Score Test once with that cutoff
-python -m router.routing.evaluate --split Test --data-file router/data/v2/Test.json \
-    --checkpoint router/model/modernbert_v2 --batch-size 64 --cutoff 0.02
-```
-
-- Without `--cutoff`, the score uses only the top route.
-
-## Versions
-
-| Version | Model | Data | Download |
-|---|---|---|---|
-| **v2 (current)** | `model/modernbert_v2` | `data/v2/` | GitHub release `router-v2` (`python -m router.assets download`) |
-| v1 (old) | `model/modernbert` | `data/*.json` (see `data/README.md`) | GitHub release `router-v1` (model); its data is also inside the v2 data download |
+We also tried a model that answers yes or no for each source separately. It was no better,
+so we kept the 7-route model.

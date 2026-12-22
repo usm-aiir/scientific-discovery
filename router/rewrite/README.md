@@ -1,98 +1,73 @@
-# Query reformulation (experiment)
+# Query rewriting (experiment)
 
-**Question:** do we find better results if Gemma first rewrites the question, or splits it into smaller questions?
-**Status:** the pipeline does not use this yet. On Val so far (table and text), it does **not** help.
+**The question we asked:** do the searches find better results if an LLM (Gemma) first
+rewrites the question, or splits it into smaller questions?
 
-## Files
-
-| File | What it does |
-|---|---|
-| `reformulate.py` | Prompts, examples (taken from Train), checks on Gemma's answer |
-| `llm.py` | Runs Gemma in batches (greedy, bf16, one GPU) |
-| `fusion.py` | Merges several ranked lists into one (reciprocal rank fusion) |
-| `generate.py` | Asks Gemma once for every Val question and saves the answers |
-| `evaluate.py` | Searches with the saved answers and scores them |
-| `gemma.py` | Downloads and loads the pinned Gemma (the Orchestrator uses it too) |
+**Answer so far:** no. On Val (tables and text) no version passed our success rule, so the
+live system does not use this.
 
 ## How it works
 
-There are two modes:
+Gemma is used in one of two ways:
 
-- **rewrite**: Gemma writes one cleaner query that replaces the question.
-- **decompose**: Gemma splits the question into sub-questions and tags each one as table, figure or text.
-  A simple question comes back unchanged.
-
-Example:
+- **rewrite**: it writes one cleaner query that replaces the question.
+- **decompose**: it splits the question into smaller questions and says which source (table,
+  figure or text) each one should go to. A simple question comes back unchanged.
 
 > *How does Model A work, and what are its limitations?*
 > → "How does Model A work?" (text) + "What are the limitations of Model A?" (text)
 
-In decompose mode, the **original question is always searched too**. The ranked lists are then
-merged with reciprocal rank fusion (k = 60).
+When a question is split, the original question is still searched too, and all the result
+lists are merged into one. Gemma's reply is checked before use: if it drops or changes a
+name, number or "not" from the question, we use the original question instead.
 
-**Checks:** each Gemma answer must be valid JSON, add no new numbers, and keep every name, number,
-symbol, quoted phrase and "not" from the question. If a check fails, we use the original question.
+We compared six ways of searching ("arms"), from the original question alone to the question
+plus every sub-question; `evaluate.py` lists them. The success rule was fixed before any run:
+better results on questions that need several sources, and no real loss on the others.
 
-## What we compare
+## What's in the folder
 
-The router is skipped, so only the queries change.
-
-| Arm | Queries searched |
+| | |
 |---|---|
-| `original` | the question (what the pipeline does today) |
-| `rewrite` | the rewrite only |
-| `tagged_equal` | the question + the sub-questions tagged for this source |
-| `all_equal` | the question + all sub-questions |
-| `tagged_anchored`, `all_anchored` | same as above, but the question has weight 1 and each of the n sub-questions has weight 1/n |
-
-The *anchored* arms exist because with equal weights, two sub-questions that agree can outvote the question.
-
-- Table: fuse the top 10 of each query, then rerank the best 10 **with the original question**.
-- Text and figure: fuse the top 100 of each query.
-
-**Success rule (fixed before running):**
-- on Mixed questions, recall@5 is better than `original` (95% bootstrap interval above 0), **and**
-- no single-source set loses more than 0.01 nDCG@5.
-
-## Results on Val (table + text; figure pending)
-
-nDCG@5, 250 questions per set:
-
-| Question set → source | `original` | `all_equal` | Best arm |
-|---|---:|---:|---:|
-| Table → table | 0.901 | 0.898 | 0.899 |
-| Mixed → table | 0.723 | **0.741** | 0.741 (`all_equal`) |
-| Paragraph → text | 0.599 | 0.576 | 0.581 (`all_anchored`) |
-| Mixed → text | 0.513 | 0.478 | 0.494 (`rewrite`) |
-
-- Splitting helps table search on Mixed questions but hurts text search, so **no arm passes the rule**.
-- All the losses come from questions that were split.
-- Main cause: fusing 100-deep text lists favours paragraphs that show up in every list
-  over a paragraph that one query ranked first. Also, some sub-questions lose context.
-- Next to try: fuse only the top 10 of each list, or keep each paragraph's best score.
+| `reformulate.py` | what we ask Gemma, and the checks on its reply |
+| `llm.py`, `gemma.py` | download and run Gemma |
+| `generate.py` | ask Gemma once about every Val question, and save the replies |
+| `evaluate.py` | search with the saved replies and score each arm |
+| `fusion.py` | merge several result lists into one |
 
 ## Run it
 
-From the repository root:
-
 ```bash
-# 0. Download Gemma
-python -m router.rewrite.gemma --download
-
-# 1. Ask Gemma about every Val question (~16 GB on one GPU)
-python -m router.rewrite.generate --device cuda:1 --limit 8      # quick look first
-python -m router.rewrite.generate --device cuda:1
-python -m router.rewrite.generate --resume router/results/reformulation_val_<time>   # continue after a stop
-
-# 2. Score every arm (figure needs the figure index)
+python -m router.rewrite.gemma --download                     # once, about 16 GB
+python -m router.rewrite.generate --device cuda:1 --limit 8   # a quick look at a few questions
+python -m router.rewrite.generate --device cuda:1             # all Val questions
 python -m router.rewrite.evaluate router/results/reformulation_val_<time> --sources table text
 ```
 
+`generate` prints the folder it wrote; pass that folder to `evaluate`.
+
+## Results on Val
+
+nDCG@5, 250 questions per set (figures not run yet):
+
+| Questions → source | Original question | Question + all sub-questions |
+|---|---:|---:|
+| Table questions → tables | 0.901 | 0.898 |
+| Mixed questions → tables | 0.723 | **0.741** |
+| Paragraph questions → text | 0.599 | 0.576 |
+| Mixed questions → text | 0.513 | 0.478 |
+
+- Splitting helps table search on mixed questions but hurts text search.
+- All the losses come from questions that were split. The likely cause: merging long text
+  lists favours paragraphs that appear in every list over the one paragraph a sub-question
+  found first. Some sub-questions also lose context.
+- Next to try: merge only the top 10 of each list, or keep each paragraph's best score.
+
 ## Background reading
 
-- Rewriting with an LLM helps weak retrievers but can hurt strong fine-tuned ones
+- Rewriting with an LLM helps weak searches but can hurt strong fine-tuned ones
   ([Weller et al., 2024](https://arxiv.org/abs/2309.08541)). This is why we keep the original question.
-- Splitting hurts first-stage search but helps reranking ([Yin et al., 2026](https://arxiv.org/abs/2606.08577)).
+- Splitting hurts the first search but helps reranking ([Yin et al., 2026](https://arxiv.org/abs/2606.08577)).
   This is why the table reranker reads the original question.
 - Searching each sub-question and merging the results:
   [Ammann et al., 2025](https://arxiv.org/abs/2507.00355), [RQ-RAG](https://arxiv.org/abs/2404.00610),

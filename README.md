@@ -1,178 +1,101 @@
 # Scientific Discovery
 
-A multimodal scientific discovery system that integrates figure search, table search, and text search into a single agentic RAG pipeline. Given a natural-language query, an LLM-driven controller routes to the appropriate modality, formulates sub-queries, invokes the retrieval systems, and combines the retrieved evidence into a grounded answer with explicit citations back to the source figures, tables, and text.
+A system that answers questions about scientific papers using their tables, figures and text.
+It finds the parts of the papers that help answer the question, keeps the useful ones, and
+writes an answer that cites each one.
 
-## Project Context
+## How a question flows through the system
 
-This repository contains the full system across all modalities. Currently implemented: **figure and table retrieval** — scraping arXiv content, sampling representative figures and tables, generating retrieval queries, and evaluating baseline retrieval performance. Text retrieval and the agentic controller are under active development.
+```
+question ──► router ──► table search  ─┐
+                   ├──► figure search ─┼──► Orchestrator ──► generation ──► answer with citations
+                   └──► text search   ─┘
+```
 
-## Repository Structure
+1. **Router** decides which sources could hold the answer (tables, figures, text or a mix)
+   and searches them.
+2. **Table, figure and text search** each return their best matches from the whole paper collection.
+3. **Orchestrator** reads every match and keeps the ones that really help, numbered E1, E2, ...
+4. **Generation** writes the answer from the kept items and cites them as [E1], [E2], ...
 
-scrapers/ Tools for collecting figures, tables, captions, and metadata
-from ar5ive (the web-rendered version of arXiv papers)
+## The parts
 
-query_generator/ Utilities for generating retrieval queries from collected figures,
-using a local Gemma model with a two-agent Author/Reviewer loop
+| Folder | What it does | Read more |
+|---|---|---|
+| `router/` | picks the sources and runs the searches | [router/README.md](router/README.md) |
+| `table_retrieval/` | finds tables, then the cells that answer the question | [table_retrieval/README.md](table_retrieval/README.md) |
+| `figure_retrieval/` | finds figures by looking at the images | [figure_retrieval/README.md](figure_retrieval/README.md) |
+| `text_retrieval/` | finds paragraphs | [text_retrieval/README.md](text_retrieval/README.md) |
+| `Orchestrator/` | keeps the relevant items | [Orchestrator/README.md](Orchestrator/README.md) |
+| `generation/` | writes the answer | [generation/README.md](generation/README.md) |
+| `scrapers/`, `query_generator/`, `bin/` | older tools that collected the papers and wrote the first questions | [below](#data-collection-tools) |
 
-router/ Picks which sources to search (table, figure, text) and runs them;
-see [router/README.md](router/README.md)
-
-bin/ Shell scripts for running the full pipeline
-evaluate_clip_retrieval.py Evaluates CLIP text-to-image retrieval against ground-truth queries
-
+Each part only talks to its neighbours: the searches know nothing about routing or answers,
+and the Orchestrator never calls a search directly; it asks the router.
 
 ## Setup
 
-With Conda installed, clone the repository and create the shared table-retrieval
-environment for live retrieval, Stage 1 indexing/evaluation and Stage 2 BGE
-training/evaluation:
+You need Conda and an NVIDIA GPU. From the repository folder:
 
 ```bash
-git clone <repository-url>
-cd scientific-discovery
-bash setup.sh
+bash setup.sh                  # once: creates the table-retrieval environment
 conda activate table-retrieval
 ```
 
-All Python dependencies are pinned in `requirements.txt`. `pyproject.toml`
-contains package/build metadata only; setup installs the package in editable mode.
-Setup leaves an existing `table-retrieval` environment untouched. Model weights,
-indexes, corpus and source HTML are external assets, not installed dependencies;
-see [table retrieval](table_retrieval/README.md) for the required paths.
+All library versions are in `requirements.txt`. Models, indexes and data are not in git;
+each part's README says where they are. On the lab server they are already in place, and
+`router/settings.json` points to them.
 
-## Usage
+## Try it
 
-### Scrape arXiv figures and metadata
-
-Scrapes figures, captions, references, and metadata for a given month in a single pass:
+Search for one question and see what each source found:
 
 ```bash
-bin/run_figure_scrape <year> <month> [--max-papers N] [--start-id N]
+python -m router.search --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" --output result.json
 ```
+
+Search, then keep only the relevant items:
 
 ```bash
-bin/run_figure_scrape 24 10               # scrape all of October 2024
-bin/run_figure_scrape 24 10 --max-papers 5  # first 5 papers only (for testing)
-bin/run_figure_scrape 24 10 --start-id 200  # resume from paper 00200
+python -m Orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" --output selected.json
 ```
 
-Output:
+Writing answers works on a file of saved results; see [generation/README.md](generation/README.md).
+The GPUs each part uses are set in `router/settings.json` and `Orchestrator/settings.json`.
 
-arxiv_data/figures/<yy>/<mm>/<paper_id>/*.png
-arxiv_data/captions/<year><month>.tsv
-arxiv_data/references/ref<year><month>.tsv
-arxiv_data/figure_metadata<year>_<month>.tsv
+## Data
 
+The papers, questions and labels are in Behrooz's folder, `/mnt/netstore1_home/behrooz.mansouri/SciDis`.
+We use the revised questions in `SciDis_Queries_Revised/`, split into Train, Val and Test.
 
-### Scrape arXiv tables
+Two rules for everyone:
 
-Scrapes tables, captions, cell grids, footnotes, and in-text references:
+- Tune and choose models on **Val**. Run **Test** only once, for final numbers.
+- Write every new run to a **new folder**; never overwrite an earlier result.
+
+## Tests
+
+The router, table and Orchestrator tests are kept locally and are not in git yet. Run each
+folder on its own (two folders have test files with the same name):
 
 ```bash
-bin/run_table_scrape <year> <month> [--max-papers N] [--start-id N]
+python -m pytest router/tests
+python -m pytest table_retrieval/tests
+python -m pytest text_retrieval/tests figure_retrieval/tests
+python -m pytest Orchestrator/tests
 ```
+
+## Data collection tools
+
+These collected figures and tables from arXiv papers and wrote the first questions. They are
+not part of the live system and use their own environment (`bash bin/install --tools`).
 
 ```bash
-bin/run_table_scrape 24 10
-bin/run_table_scrape 24 10 --max-papers 5
+bin/run_figure_scrape 24 10        # figures, captions and metadata for October 2024
+bin/run_table_scrape 24 10         # tables for October 2024
+bin/run_figure_sample 24 10        # a sample of 200 figures across arXiv categories
+bin/run_table_sample 24 10         # a sample of 200 tables
+bin/run_query_gen ...              # write a question for each figure with Gemma (see the script)
 ```
 
-Output:
-
-arxiv_data/tables/<year><month>.jsonl
-arxiv_data/table_metadata<year>_<month>.tsv
-
-
-### Sample figures
-
-Draws a reproducible stratified random sample of 200 figures across arXiv categories:
-
-```bash
-bin/run_figure_sample <year> <month> [--data_dir DIR] [--output_tsv FILE]
-```
-
-```bash
-bin/run_figure_sample 24 10
-bin/run_figure_sample 24 10 --output_tsv results/sampled_24_10.tsv
-```
-
-Output: `<year><month>_sampled_figures.tsv` (default)
-
-### Sample tables
-
-Draws a reproducible stratified random sample of 200 tables, merging table and metadata outputs:
-
-```bash
-bin/run_table_sample <year> <month> [--data_dir DIR] [--output_tsv FILE]
-```
-
-```bash
-bin/run_table_sample 24 10
-bin/run_table_sample 24 10 --output_tsv results/sampled_24_10.tsv
-```
-
-Output: `<year><month>_sampled_tables.tsv` (default)
-
-### Generate figure queries
-
-Generates a retrieval query per figure using a local Gemma model. Uses a two-agent loop: an **Author** agent drafts a query grounded in the figure image and context; a **Reviewer** agent accepts it or returns feedback for revision. Runs up to 3 rounds per figure, writing accepted queries incrementally so the run is safely resumable.
-
-```bash
-bin/run_query_gen <captions_tsv> <metadata_tsv> <ref_tsv> <figures_dir> \
-    [output_tsv] [--load_in_4bit] [--model_name NAME]
-```
-
-```bash
-bin/run_query_gen \
-  arxiv_data/captions/25_01.tsv \
-  arxiv_data/figure_metadata_25_01.tsv \
-  arxiv_data/references/ref_25_01.tsv \
-  arxiv_data/figures \
-  queries_25_01.tsv \
-  --model_name google/gemma-3-4b-it
-```
-
-Output: `queries_output.tsv` (default) — one accepted query per figure, with `paper_id`, `figure_id`, `sub_id`, and `query` columns. A timestamped log file is written alongside the output for long-running jobs.
-
-### Evaluate CLIP retrieval (baseline)
-
-Evaluates CLIP text-to-image retrieval against ground-truth queries, reporting Recall@1/5/10 and MRR:
-
-```bash
-python evaluate_clip_retrieval.py \
-    --queries_tsv claude_figure_queries.tsv \
-    --cache /path/to/clip_embeddings.pkl
-```
-
-**Baseline results (October 2024, 187,851 figures, openai/clip-vit-large-patch14):**
-
-| Metric     | Score  |
-|------------|--------|
-| Recall@1   | 0.0%   |
-| Recall@5   | 0.3%   |
-| Recall@10  | 0.5%   |
-| MRR        | 0.0023 |
-
-Vanilla CLIP performs near-randomly on scientific figures, establishing the baseline this project aims to improve on.
-
-## Environments
-
-Table, figure and text retrieval share one environment, `table-retrieval`, created
-by `bash setup.sh` from the root `requirements.txt`. There is no `environment.yml`
-and no per-folder requirements file. torch is pinned below 2.14 because
-`colpali-engine` (figure retrieval) does not support 2.14 yet.
-
-**Legacy tools:** the existing scraping, sampling and query-generation launchers
-still target `scidiscovery`. The deprecated installer retains this compatibility
-route, using the same root `requirements.txt`:
-
-```bash
-bash bin/install --tools
-```
-
-The historical `llm2vecenv` CLIP environment on the HPC cluster is unrelated to
-table retrieval and is not created by `setup.sh`.
-
-## Purpose
-
-To provide the figure and table retrieval foundation for a multimodal scientific discovery system — a RAG pipeline that routes natural-language queries across text, table, and image modalities and returns grounded, attributable answers.
+Add `--max-papers 5` to try a scrape on a few papers.

@@ -1,126 +1,82 @@
 # Orchestrator
 
-The Orchestrator sits between retrieval and the answer generator. It takes what
-the router found for a question, keeps the tables, figures and paragraphs that
-help answer it, and numbers the kept items E1, E2, ... so the answer can cite them.
-The answer itself is written by [`generation/`](../generation/README.md).
+The router finds many items for a question, and some of them don't help. The Orchestrator
+reads each one and keeps only those that help answer the question, numbered E1, E2, ... so the
+answer can cite them. The answer itself is written by [generation/](../generation/README.md).
+
+## Try it
+
+From the repository folder:
+
+```bash
+python -m Orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" \
+    --output selected.json
+```
+
+This searches with the router, then judges every item. `selected.json` lists the kept items
+in order, then the rejected ones.
 
 ## How it works
 
-`select_evidence.py` reads one retrieval package (the format in
-`router/contract.py`). For each item, `relevance.py` shows
-Gemma-4-12B the question and the item and asks whether the item is relevant,
-yes or no. Instead of generating an answer, we read the probability of "yes" for
-the model's next word. The item is kept if that probability is at least
-`keep_threshold`.
+1. For each item, a vision-language model (Gemma-4-12B) is shown the question and the item:
+   a table's caption and rows, a figure's image and caption, or a paragraph.
+2. It is asked: does this item help answer the question, yes or no? We don't let it write
+   an answer; we read how likely it was to say "yes".
+3. Items above a cutoff are kept, most likely first. The cutoff is very low on purpose, so
+   that 95% of the relevant items are kept. The generator can ignore a weak item, but it
+   can't use one we dropped.
 
-Kept items are sorted from most to least likely relevant and numbered in that
-order. If nothing is kept, the status is `no_relevant_evidence`. If the model
-fails on an item, for example an image that does not open, the item goes under
-`judge_errors` and is not kept.
+The model, GPU and cutoff are in `settings.json`. The model needs one 48 GB GPU and takes
+about a third of a second per item.
 
-What the model sees for each item:
+## What's in the folder
 
-- table: paper title, caption and rows
-- figure: the image (longest side 1,024 px), caption, panel captions and the
-  sentences in the paper that mention the figure
-- paragraph: paper title and text
+| | |
+|---|---|
+| `select_evidence.py` | judge the items of a question and number the kept ones |
+| `relevance.py` | what the model is shown, and reading its yes/no |
+| `settings.json` | model, GPU and cutoff |
+| `evaluation/` | testing a new model, prompt or cutoff (below) |
 
-Text longer than 8,000 characters is cut, which happens for about 1% of tables.
+## Common tasks
 
-## Run it
+**Judge saved search results**, one per line (for example, a whole question set):
 
 ```bash
-# search with the router, then judge
-python -m Orchestrator.select_evidence --query "..." --output selected.json
-
-# judge saved packages, one per line
 python -m Orchestrator.select_evidence --input packages.jsonl --output selected.jsonl
 ```
 
-`settings.json` sets the model, the GPU and the cutoff. The 12B fits on
-one 48 GB GPU, loads in about a minute and takes about 0.35 s per item. With
-`--query`, most of the time goes to loading the router and the three search
-indexes.
+**Test a change** to the model, prompt or cutoff, on Val only:
 
-## How the model and cutoff were chosen
+```bash
+# 1. search every Val question and attach its labels (once)
+python -m Orchestrator.evaluation.build_judge_set --output <new folder>
+# 2. score every item with a model
+python -m Orchestrator.evaluation.run_judge --judge-set <folder> --model <model folder> --output <run folder>
+# 3. compare runs
+python -m Orchestrator.evaluation.score_judge --judge-set <folder> --runs <run folder> [<run folder> ...]
+```
 
-We compared Gemma-4-E4B, Gemma-4-12B and Qwen3-VL-8B on 1,000 Val questions
-(router cutoff 0.02). An item counts as relevant if its label grade is 1 or 2.
+All runs so far are in `/mnt/netstore1_home/aubin.mugisha/orchestrator/`.
 
-The cutoff, 2.78e-06, is the highest one that keeps 95% of the relevant items on
-Val. It is this low because the 12B gives most items a probability very close
-to 0 or 1, so keep the scores as they are and do not round them. A cutoff picked
-on half of the Val questions still kept 95% on the other half.
+## Current status
 
-Many retrieved items have no label. Each question was written from a few
-papers, so we also report a second view where unlabeled items from other papers
-count as not relevant. A hand check of 60 such items found 4 that were
-relevant, so this view is a little harsh.
+We compared three models on Val and chose Gemma-4-12B: it kept the same relevant items as
+the smaller Gemma-4-E4B, but fewer wrong ones. Qwen3-VL-8B was never the best.
 
-On labeled items E4B and the 12B do equally well. In the second view the 12B
-keeps fewer wrong items: its precision is 0.064 higher than E4B's (95% bootstrap
-interval 0.035 to 0.091). Qwen was never the best of the three.
+Final check, run once on 750 Test questions:
 
-### Test check
-
-We ran the final setup once on 750 Test questions (table, figure and paragraph;
-the Mixed Test labels are not ours to use). The pass rules were written down
-before the run, and nothing was tuned on Test.
-
-| | 12B at the cutoff | keep everything | retriever order |
-| --- | --- | --- | --- |
-| relevant items kept | 0.962 | 1.000 | 0.950 |
-| precision, labeled items | 0.868 | 0.758 | 0.763 |
-| precision, other-paper items counted | 0.643 | 0.375 | 0.397 |
-
-99.5% of the questions that had a relevant item kept at least one. The rules,
-results and run script are in `/mnt/netstore1_home/aubin.mugisha/orchestrator/`
-(`test_check_c002_*`, `run_test_check_c002.sh`).
+| | Our judge | Keep everything |
+|---|---:|---:|
+| Relevant items kept | 96% | 100% |
+| Kept items that are relevant | 87% | 76% |
 
 Weak spots:
 
-- Tables lose the most: 93.6% of relevant tables are kept, against 96% for
-  figures and 98.5% for paragraphs.
-- Figures from other papers often get through: in the second view only 48%
-  of the kept figures are relevant.
-- It rarely returns `no_relevant_evidence` when nothing relevant was retrieved,
-  so the generator still has to deal with weak evidence.
+- Tables lose the most: 94% of relevant tables are kept, against 96% of figures and 99% of paragraphs.
+- Figures from unrelated papers often get through.
+- When the search found nothing relevant, it rarely says so; it still keeps something.
 
-## Testing a change
-
-Change the model, prompt or cutoff on Val only.
-
-```bash
-# 1. search every Val question with the router and attach its labels
-python -m Orchestrator.evaluation.build_judge_set --output <new folder>
-# 2. score every retrieved item with a model
-python -m Orchestrator.evaluation.run_judge --judge-set <folder> --model <model folder> --output <run folder>
-# 3. compare runs
-python -m Orchestrator.evaluation.score_judge --judge-set <folder> --runs <run folder> [...]
-```
-
-`score_judge` also reads the output of `select_evidence --input`, and
-`--keep-threshold` adds the cutoff in use to the report. `sample_ungraded` picks
-unlabeled items for a hand check.
-
-## Files
-
-| File | What it does |
-| --- | --- |
-| `select_evidence.py` | Judge a package and number the kept items |
-| `settings.json` | Model, GPU and cutoff for the judge |
-| `relevance.py` | Build the model input for one item and score it (the generator reuses its item text) |
-| `evaluation/build_judge_set.py` | Search Val (or Test) questions and attach labels |
-| `evaluation/run_judge.py` | Score every item of a judge set with one model |
-| `evaluation/score_judge.py` | Precision, recall and items kept for each run |
-| `evaluation/sample_ungraded.py` | Sample unlabeled items for a hand check |
-
-## Old files
-
-| Before | Now |
-| --- | --- |
-| `judging/relevance.py` | `relevance.py` |
-| `judge_settings.json` | `settings.json` |
-| `generate_answer.py` | `generation/generate_answer.py` (`python -m generation.generate_answer`) |
-| `prepare.py`, `workflow.py`, `evaluate.py`, `evaluation/compare_outputs.py`, `judging/{assess_evidence,check_coverage,grounding,propose_answer,run_gemma}.py`, `evidence/`, the old `settings.json` | removed: the old audit path (Gemma-E4B coverage audit and answer drafts), replaced by the relevance judge. It is in git history. |
+Many items have no label at all, since each question was written from a few papers.
+`score_judge` also reports a stricter view where those count as wrong; a hand check found
+that view is a little too harsh (4 of 60 such items were in fact relevant).
