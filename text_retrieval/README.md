@@ -14,9 +14,8 @@ From the repository folder, on a GPU with about 8 GB free:
 import json
 from text_retrieval.search import TextSearcher
 
-live = json.load(open("router/settings.json"))[
-    "text"
-]  # the live model and its saved vectors
+# the live model and its saved vectors
+live = json.load(open("router/settings.json"))["text"]
 searcher = TextSearcher(
     live["model"], live["vectors"], live["corpus_dirs"], device="cuda:0"
 )

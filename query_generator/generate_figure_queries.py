@@ -63,7 +63,7 @@ Example
         --target 200 --model_name google/gemma-4-31B-it
 """
 
-from __future__ import annotations  # FIX #8: enables str | None etc. on Python 3.9
+from __future__ import annotations  # enables str | None etc. on Python 3.9
 
 import argparse
 import json
@@ -316,7 +316,7 @@ def build_diverse_candidate_order(
     picked_df = df.loc[one_per_paper]
 
     # Within each category, interleave figures across length buckets.
-    # FIX #9: replaced iterrows() with .items() on the category Series.
+    # .items() on the category Series is faster than iterrows().
     by_category: dict[str, list] = defaultdict(list)
     for idx, cat in picked_df["primary_category"].items():
         by_category[cat].append(idx)
@@ -456,7 +456,7 @@ class GemmaChat:
         # Cast LayerNorm inputs to float16 for Turing GPU (compute 7.5) compatibility.
         # Accelerate wraps each module's forward as new_forward; patching _old_forward
         # puts the cast after accelerate's device management and before F.layer_norm.
-        # FIX #10: define _ln_pre_hook once outside the loop — it uses `mod` (the
+        # Define _ln_pre_hook once outside the loop — it uses `mod` (the
         # hook's own argument), not the loop variable, so one definition is correct
         # for all LayerNorm modules.
         def _ln_pre_hook(mod, args):
@@ -572,8 +572,8 @@ class GemmaChat:
 
         input_len = inputs["input_ids"].shape[1]
 
-        # FIX #11: only pass temperature/top_p when actually sampling.
-        # Passing them with do_sample=False raises ValueError in transformers >= 4.46.
+        # Only pass temperature/top_p when actually sampling: they have no effect
+        # with do_sample=False.
         do_sample = temperature > 0
         gen_kwargs: dict = dict(
             max_new_tokens=self.max_new_tokens,

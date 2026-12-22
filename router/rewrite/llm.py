@@ -1,7 +1,7 @@
 """Load the Gemma chat model and get its replies to a list of prompts.
 
-Prompts are sent in batches to save time; the replies are the same as sending them one
-by one. What we ask Gemma and how we read its replies is in reformulate.py.
+Prompts are sent in batches to save time; the replies should be nearly the
+same as sending them one by one. What we ask Gemma and how we read its replies is in reformulate.py.
 
 Download Gemma once before the first run (about 16 GB, no GPU needed):
 

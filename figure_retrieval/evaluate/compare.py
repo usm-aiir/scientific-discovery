@@ -23,10 +23,11 @@ warnings.filterwarnings("ignore")  # hides all warnings; meant for ranx's numba 
 import pandas as pd
 from ranx import Qrels, Run, compare, evaluate
 
+# load_trec_run counts panels as their figure
 from ..data import (
     load_qrels,
     load_trec_run,
-)  # load_trec_run counts panels as their figure
+)
 
 
 SCIDIS = Path(

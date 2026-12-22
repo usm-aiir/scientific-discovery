@@ -18,7 +18,7 @@ QUESTION = (
     "generating Verilog headers in the TPU-Gen framework?"
 )
 QUESTION_ID = "T_2013"  # a Val Table question
-CORRECT_TABLE = "2503.05951_5"  # its labelled table
+CORRECT_TABLE = "2503.05951_5"  # its labeled table
 
 
 def free_gpu(stage):

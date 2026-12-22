@@ -107,7 +107,7 @@ def pack_release(folders, output, repository, tag):
 
 
 def matches(root, model):
-    """True if the folder holds exactly the released files; an error if it holds something else."""
+    """True if the folder holds exactly the released files, False if it is missing, else an error."""
     folder = root / model["directory"]
     if not folder.exists():
         return False
@@ -209,6 +209,6 @@ def hf_model(name, revision=None):
         return snapshot_download(name, revision=revision)
     except GatedRepoError as error:
         raise RuntimeError(
-            f"{name} needs permission: accept its licence on https://huggingface.co/{name}, "
+            f"{name} needs permission: accept its license on https://huggingface.co/{name}, "
             "then log in once with `hf auth login`."
         ) from error

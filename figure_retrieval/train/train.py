@@ -280,9 +280,8 @@ class HardNegativeSampler:
         )
 
     def sample(self, qid, positive):
-        info = (
-            torch.utils.data.get_worker_info()
-        )  # each data-loading worker gets its own random state
+        # each data-loading worker gets its own random state
+        info = torch.utils.data.get_worker_info()
         if info is not None and getattr(self, "_worker_seed", None) != info.seed:
             self._worker_seed, self.rng = info.seed, random.Random(info.seed)
         labels = self.qrels.get(qid, {})
@@ -440,9 +439,8 @@ def make_trainable(model, args, has_pretrained_adapter):
         for name, param in model.named_parameters():
             param.requires_grad = "lora_" in name
             if param.requires_grad and param.dtype != torch.float32:
-                param.data = (
-                    param.data.float()
-                )  # small Adam updates would vanish in bf16
+                # small Adam updates would vanish in bf16
+                param.data = param.data.float()
     else:
         if has_pretrained_adapter:
             print(
@@ -491,7 +489,7 @@ def main():
     args = parse_args()
     rank, world, local_rank = setup_distributed()
     is_main = rank == 0
-    if not is_main:  # only GPU 0 prints; errors still show
+    if not is_main:  # only GPU 0 prints; crashes on the others still show
         builtins.print = lambda *a, **k: None
     random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -686,9 +684,8 @@ def main():
         optimizer.zero_grad()
         for i, (image_chunks, text_chunks, qids, docids) in enumerate(loader):
             n = len(qids)
-            if (
-                world > 1
-            ):  # ids of the whole batch, in the order gradcache_step gathers them
+            # ids of the whole batch, in the order gradcache_step gathers them
+            if world > 1:
                 parts = [None] * world
                 dist.all_gather_object(
                     parts, (list(qids), list(docids[:n]), list(docids[n:]))
@@ -734,9 +731,8 @@ def main():
             optimizer.zero_grad()
             step += 1
             if step == 1 or step % 20 == 0:
-                trained = (
-                    time.time() - started - val_seconds
-                )  # time left counts training only
+                # time left counts training only
+                trained = time.time() - started - val_seconds
                 print(
                     f"epoch {epoch} step {step}/{total_steps} avg_loss={loss_sum / loss_n:.4f} "
                     f"lr={scheduler.get_last_lr()[0]:.2e} | {time.strftime('%H:%M')} "

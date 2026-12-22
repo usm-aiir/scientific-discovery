@@ -16,7 +16,7 @@ usage() {
     echo "  year          Two-digit year (e.g. 24 for 2024)"
     echo "  month         Two-digit month (e.g. 10 for October)"
     echo "  --data_dir    Root directory of scraper output (default: arxiv_data)"
-    echo "  --output_tsv  Output file path (default: sampled_figures.tsv)"
+    echo "  --output_tsv  Output file path (default: <year><month>_sampled_figures.tsv)"
     echo ""
     echo "Examples:"
     echo "  $0 24 10"

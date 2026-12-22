@@ -59,7 +59,7 @@ nDCG@5, 250 questions per set (figures not run yet):
 
 - Splitting helps table search on mixed questions but hurts text search.
 - All the losses come from questions that were split. The likely cause: merging long text
-  lists favours paragraphs that appear in every list over the one paragraph a sub-question
+  lists favors paragraphs that appear in every list over the one paragraph a sub-question
   found first. Some sub-questions also lose context.
 - Next to try: merge only the top 10 of each list, or keep each paragraph's best score.
 

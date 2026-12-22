@@ -38,7 +38,7 @@ def latest_run(results_dir=RESULTS_DIR):
     return runs[-1]
 
 
-# Finds which labelled split the run's question file is, by comparing file checksums.
+# Finds which labeled split the run's question file is, by comparing file checksums.
 def find_split(protocol, data_dir):
     for split in ("val", "test"):
         if (

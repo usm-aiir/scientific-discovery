@@ -11,16 +11,16 @@
 usage() {
     echo "Builds a stratified random sample of 200 tables from scraper output."
     echo ""
-    echo "usage: $0 <year> <month> [--data_dir DIR] [--output_tsv FILE]"
+    echo "usage: $0 <year> <month> [data_dir] [output_tsv]"
     echo ""
     echo "  year          Two-digit year (e.g. 24 for 2024)"
     echo "  month         Two-digit month (e.g. 10 for October)"
-    echo "  --data_dir    Root directory of scraper output (default: arxiv_data)"
-    echo "  --output_tsv  Output file path (default: sampled_tables.tsv)"
+    echo "  data_dir      Root directory of scraper output (default: arxiv_data)"
+    echo "  output_tsv    Output file path (default: <year><month>_sampled_tables.tsv)"
     echo ""
     echo "Examples:"
     echo "  $0 24 10"
-    echo "  $0 24 10 --output_tsv results/sampled_24_10.tsv"
+    echo "  $0 24 10 arxiv_data results/sampled_24_10.tsv"
 }
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then

@@ -207,7 +207,7 @@ def sample_figures(merged: pd.DataFrame) -> list[dict]:
     Step 1 — one random figure per category (ensures breadth).
     Step 2 — deduplicate (a figure may appear in multiple categories).
     Step 3 — fill remaining slots with random figures not yet selected;
-              each fill figure is labelled with its first listed category.
+              each fill figure is labeled with its first listed category.
     Step 4 — trim to exactly TARGET_SAMPLE_SIZE if we somehow exceed it.
     """
     # Step 1: one figure per category

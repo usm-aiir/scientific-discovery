@@ -226,7 +226,6 @@ class Candidate:
         )
 
 
-# Safely writes retrieval results without overwriting an existing result file.
 def write_predictions(path, predictions):
     """Write JSONL results without replacing an existing output file."""
     import os

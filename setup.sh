@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One environment for live table retrieval and both experiments.
+# One environment for the live system and the experiments.
 set -euo pipefail
 cd "$(dirname "$0")"
 command -v conda >/dev/null || { echo 'Install Conda first, then run bash setup.sh.' >&2; exit 1; }

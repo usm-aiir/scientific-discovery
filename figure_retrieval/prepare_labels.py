@@ -86,7 +86,7 @@ def convert_split(split, modality, queries_dir, qrels_dir, output_dir):
     unknown, unlabelled = sorted(labelled - query_ids), sorted(query_ids - labelled)
     if unknown or unlabelled:
         raise ValueError(
-            f"{split}: {len(unknown)} labelled ids are not revised questions "
+            f"{split}: {len(unknown)} labeled ids are not revised questions "
             f"(e.g. {unknown[:3]}), {len(unlabelled)} questions have no labels "
             f"(e.g. {unlabelled[:3]})"
         )

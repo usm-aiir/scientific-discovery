@@ -39,4 +39,4 @@ PY
 "$env_dir/bin/python" -m pip install --no-deps --no-build-isolation -e "$repo_root"
 "$env_dir/bin/python" -m pip check
 
-echo "Setup complete. Run bash $script_dir/run_all.sh"
+echo "Setup complete. Run bash $script_dir/run_tables.sh"

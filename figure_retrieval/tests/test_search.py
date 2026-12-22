@@ -103,9 +103,8 @@ def _maxsim(q, v):
 def test_build_and_search_match_exact_maxsim(scan, tmp_path):
     vec_dir, vecs = scan
     build_index(vec_dir, tmp_path / "index")
-    index = FigureIndex(
-        tmp_path / "index", "cpu", chunk_vectors=7
-    )  # chunks cut through images
+    # chunks cut through images
+    index = FigureIndex(tmp_path / "index", "cpu", chunk_vectors=7)
     assert [d for d, _ in index.images] == [
         "2503.00001_1",
         "2503.00001_2_a",
@@ -135,9 +134,8 @@ def test_build_refuses_unfinished_scan(scan, tmp_path):
 def test_search_ranks_whole_figures_with_panel_details(scan, tmp_path):
     vec_dir, vecs = scan
     build_index(vec_dir, tmp_path / "index")
-    searcher = FigureSearcher.__new__(
-        FigureSearcher
-    )  # no ColQwen: the query vectors are given
+    # no ColQwen: the query vectors are given
+    searcher = FigureSearcher.__new__(FigureSearcher)
     searcher.index = FigureIndex(tmp_path / "index", "cpu")
     searcher.candidates, searcher._meta, searcher.provenance = 2, {}, {}
     searcher.encode = lambda query: vecs["2503.00001_2_b"][:2]  # most like panel b
@@ -145,9 +143,8 @@ def test_search_ranks_whole_figures_with_panel_details(scan, tmp_path):
     items = found["items"]
     assert [i["rank"] for i in items] == [1, 2, 3]
     assert items[0]["item_id"] == "2503.00001_2"  # panel -> whole figure id
-    assert (
-        len({i["item_id"] for i in items}) == 3
-    )  # widened past 2 candidates, no repeats
+    # widened past 2 candidates, no repeats
+    assert len({i["item_id"] for i in items}) == 3
     top = items[0]
     assert top["modality"] == "figure" and top["source"] == {
         "paper_id": "2503.00001",

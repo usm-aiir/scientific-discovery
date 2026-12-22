@@ -143,9 +143,8 @@ class FigureIndex:
         self.device = torch.device(device)
         on_disk = np.load(index_dir / "vectors.npy", mmap_mode="r")
         self.vectors = torch.empty(on_disk.shape, dtype=torch.int8, device=self.device)
-        for start in range(
-            0, on_disk.shape[0], chunk_vectors
-        ):  # copy in pieces: no full copy in RAM
+        # copy in pieces: no full copy in RAM
+        for start in range(0, on_disk.shape[0], chunk_vectors):
             end = min(start + chunk_vectors, on_disk.shape[0])
             self.vectors[start:end] = torch.from_numpy(np.array(on_disk[start:end]))
         self.scales = torch.from_numpy(np.load(index_dir / "scales.npy")).to(
@@ -185,9 +184,8 @@ def _figure_metadata(image_path, paper_id, cache):
     """Caption, panel captions, citing paragraphs and title from the paper's JSON files."""
     if paper_id in cache:
         return cache[paper_id]
-    month = (
-        Path(image_path).resolve().parents[2]
-    )  # .../25_03/figures/images/<id>.png -> .../25_03
+    # .../25_03/figures/images/<id>.png -> .../25_03
+    month = Path(image_path).resolve().parents[2]
     info = {"figures": {}, "references": {}, "title": None}
     try:
         data = json.loads(

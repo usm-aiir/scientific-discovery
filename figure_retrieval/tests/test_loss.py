@@ -51,19 +51,21 @@ def _loss(qids, docids, qrels):
 
 def test_gradcache_matches_full_batch():
     torch.manual_seed(0)
+    # 4 positives, 2 negatives
     qids, docids = (
         ["a", "b", "c", "d"],
         ["d0", "d1", "d2", "d3", "h0", "h1"],
-    )  # 4 positives, 2 negatives
+    )
     loss_fn = _loss(
         qids,
         docids,
         {"a": {"d0": 1}, "b": {"d1": 1, "h0": 1}, "c": {"d2": 1}, "d": {"d3": 1}},
     )
+    # different lengths
     q_chunks = [
         {"x": torch.randn(2, 5, DIM_IN)},
         {"x": torch.randn(2, 7, DIM_IN)},
-    ]  # different lengths
+    ]
     d_chunks = [
         {"x": torch.randn(2, 9, DIM_IN)},
         {"x": torch.randn(3, 4, DIM_IN)},
@@ -111,9 +113,8 @@ def _two_gpu_worker(rank, world, port):
     model.load_state_dict(full.state_dict())
     gen = torch.Generator().manual_seed(1)  # the same data on both processes
     questions = [torch.randn(1, 3 + 2 * i, DIM_IN, generator=gen) for i in range(4)]
-    images = [
-        torch.randn(1, 4 + 3 * i, DIM_IN, generator=gen) for i in range(8)
-    ]  # 4 positives, 4 negatives
+    # 4 positives, 4 negatives
+    images = [torch.randn(1, 4 + 3 * i, DIM_IN, generator=gen) for i in range(8)]
     loss_fn = _loss(
         ["a", "b", "c", "d"],
         ["p0", "p1", "p2", "p3", "n0", "n1", "n2", "n3"],
@@ -129,9 +130,8 @@ def _two_gpu_worker(rank, world, port):
         _pad_cat([full(x) for x in questions]), _pad_cat([full(x) for x in images])
     )
     expected.backward()
-    per = (
-        4 // world
-    )  # process r owns questions, positives and negatives r*per .. r*per+per-1
+    # process r owns questions, positives and negatives r*per .. r*per+per-1
+    per = 4 // world
     mine = range(rank * per, (rank + 1) * per)
     got = gradcache_step(
         model,

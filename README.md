@@ -28,11 +28,11 @@ question ──► router ──► table search  ─┐
 | `text_retrieval/` | finds paragraphs | [text_retrieval/README.md](text_retrieval/README.md) |
 | `Orchestrator/` | keeps the relevant items | [Orchestrator/README.md](Orchestrator/README.md) |
 | `generation/` | writes the answer | [generation/README.md](generation/README.md) |
-| `shared/` | code several parts use: downloading the saved models |
+| `shared/` | code several parts use: downloading the saved models | |
 | `tests/` | runs one question through the whole system with the real models | [below](#tests) |
 | `scrapers/`, `query_generator/`, `bin/` | older tools that collected the papers and wrote the first questions | [below](#data-collection-tools) |
 
-Each part only talks to its neighbours: the searches know nothing about routing or answers,
+Each part only talks to its neighbors: the searches know nothing about routing or answers,
 and the Orchestrator never calls a search directly; it asks the router.
 
 ## Setup
@@ -68,7 +68,7 @@ python -m text_retrieval.assets download    # fine-tuned paragraph model
 
 The judge (Gemma-4-12B, 23 GB) and the answer model (Qwen3-VL-8B, 17 GB) are public models:
 they download from Hugging Face the first time you run the Orchestrator or the generator. If
-Hugging Face asks you to accept a model's licence, do it on the model's page and run `hf auth login` once.
+Hugging Face asks you to accept a model's license, do it on the model's page and run `hf auth login` once.
 
 Two search files are too big for GitHub and stay on the lab server:
 

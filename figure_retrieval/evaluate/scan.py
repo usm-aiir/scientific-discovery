@@ -75,9 +75,8 @@ class EmbeddingWriter:
     def __init__(self, out_dir, rank, world, last_done_batch=-1):
         self.dir, self.rank, self.world = out_dir, rank, world
         os.makedirs(out_dir, exist_ok=True)
-        for path in (
-            self.shards()
-        ):  # newer than the checkpoint: those batches are scanned again
+        # newer than the checkpoint: those batches are scanned again
+        for path in self.shards():
             if self._first_batch(path) > last_done_batch:
                 print(f"  Removing shard written after the last checkpoint: {path}")
                 os.remove(path)
@@ -118,9 +117,8 @@ class EmbeddingWriter:
             name = f"rank{self.rank}of{self.world}_b{self.first_batch:07d}-{last_batch:07d}.pt"
             tmp = os.path.join(self.dir, name + ".tmp")
             torch.save(data, tmp)
-            os.replace(
-                tmp, os.path.join(self.dir, name)
-            )  # a shard on disk is always complete
+            # a shard on disk is always complete
+            os.replace(tmp, os.path.join(self.dir, name))
         self._start(last_batch + 1)
 
     def summary(self):
@@ -141,7 +139,7 @@ class EmbeddingWriter:
 
 
 class BatchLoader:
-    """Opens and prepares one batch of images in a data-loading worker, so the GPU never waits on disk."""
+    """Opens and prepares one batch of images in a data-loading worker, so the GPU waits less on disk."""
 
     def __init__(self, processor, items):
         self.processor, self.items = processor, items
@@ -255,7 +253,7 @@ def load_checkpoint(path, run_config):
 def main():
     args = parse_args()
     rank, world, local_rank = setup_distributed()
-    if rank != 0:  # only GPU 0 prints; errors still show
+    if rank != 0:  # only GPU 0 prints; crashes on the others still show
         builtins.print = lambda *a, **k: None
     print(f"Running on {world} GPU(s).")
 
@@ -493,9 +491,8 @@ def write_vectors_manifest(args, run_config, world, corpus_size, stats):
     """manifest.json next to the shards: what made the vectors. search.py build reads it."""
     writers = []
     for r in range(world):
-        w = EmbeddingWriter.__new__(
-            EmbeddingWriter
-        )  # only to read shards, not to write
+        # only to read shards, not to write
+        w = EmbeddingWriter.__new__(EmbeddingWriter)
         w.dir, w.rank, w.world = args.save_embeddings, r, world
         writers.append(w.summary())
     manifest = {

@@ -6,15 +6,15 @@ Scientific Discovery
 Author: Adah Holt (AI-IR Lab, University of Southern Maine, 2026)
 
 Reads output files produced by table_scraper.py for a single year/month,
-merges them, and draws a reproducible stratified random sample of exactly
-200 unique tables while maintaining category diversity.
+merges them, and draws a reproducible stratified random sample of
+200 unique tables (or all of them, if there are fewer) while maintaining category diversity.
 
 Input files (for the given year/month):
   tables/<year>_<month>.jsonl          -- one JSON record per table (table_scraper.py)
   table_metadata_<year>_<month>.tsv    -- one row per paper  (table_scraper.py)
 
 Output:
-  <year><month>_sampled_tables.tsv -- 200-row TSV with the columns defined in OUTPUT_COLUMNS
+  <year><month>_sampled_tables.tsv -- TSV of up to 200 rows with the columns defined in OUTPUT_COLUMNS
 
 Usage
 -----
@@ -153,7 +153,7 @@ def load_metadata(output_dir: Path, year: str, month: str) -> pd.DataFrame:
     log.info("Loading metadata from %s ...", tsv_path)
     metadata_df = pd.read_csv(tsv_path, sep="\t", dtype=str)
 
-    # Normalise column names.
+    # Normalize column names.
     metadata_df.columns = (
         metadata_df.columns.str.strip().str.lower().str.replace(" ", "_", regex=False)
     )
@@ -283,12 +283,13 @@ def _allocate_slots(
     total: int,
 ) -> Dict[str, int]:
     """
-    Proportionally divide total sampling slots across categories, guaranteeing
+    Proportionally divide total sampling slots across categories, with
     at least 1 slot per category.
 
-    Uses the Hamilton (largest-remainder) method so allocations sum to exactly
-    total without systematic bias toward large or small categories. If there are
-    more categories than slots, the largest buckets take priority.
+    Uses the Hamilton (largest-remainder) method, so allocations normally sum to
+    exactly total. If the 1-slot minimum pushes the sum over total, each of the
+    largest categories (at most total of them) gets 1 slot instead, and the sum
+    can be below total; stratified_sample fills the gap.
     """
     categories = list(category_index.keys())
     sizes = [len(category_index[c]) for c in categories]
@@ -300,11 +301,11 @@ def _allocate_slots(
     raw = [total * s / grand_total for s in sizes]
     floored = [max(1, math.floor(r)) for r in raw]
 
-    # Edge case: more categories than slots.
+    # Edge case: the 1-slot minimum needs more slots than there are.
     if sum(floored) > total:
         log.warning(
-            "More categories (%d) than sample slots (%d). "
-            "Largest %d categories each get 1 slot; others get 0.",
+            "Giving each of the %d categories at least 1 slot needs more than %d slots. "
+            "The largest categories (up to %d) each get 1 slot; any others get 0.",
             len(categories),
             total,
             total,
@@ -347,7 +348,8 @@ def stratified_sample(
 
     Phase 2 -- Gap fill:
         Because a single table can belong to multiple categories, Phase 1 may
-        produce duplicates that reduce the unique count below sample_size. Any
+        produce duplicates that reduce the unique count below sample_size, and
+        the allocation itself can fall short (see _allocate_slots). Any
         shortfall is filled by sampling uniformly from the remaining pool.
 
     Both phases share the same seeded RNG instance, so the full procedure is

@@ -55,7 +55,7 @@ ar5iv quirks handled
   a span is emitted; it carries ``"rowspan"`` / ``"colspan"`` so the dense
   grid can be reconstructed downstream.
 - **Multi-panel tables**: split only when captions explicitly label the
-  subtables (e.g. Table 14(a) / 14(b)); unlabelled panels are merged.
+  subtables (e.g. Table 14(a) / 14(b)); unlabeled panels are merged.
 - **Nested tables in header cells**: flattened to plain text rather than
   being mis-parsed as a second table.
 - **Footnotes**: ar5iv embeds footnote text inline inside
@@ -77,8 +77,8 @@ The two functions intended for external use are:
 - ``write_tables_jsonl(records, path)`` — append those records to a JSONL
   file, one JSON object per line.
 
-All other parsing helpers are internal (prefixed with ``_``) and subject
-to change.
+All other parsing helpers are internal and subject to change, including the
+few without a ``_`` prefix (``extract_table_grid``, ``extract_text_and_footnotes``).
 
 Usage
 -----
@@ -542,7 +542,7 @@ def _append_sibling_records(
     html_id: str,
     paper_id: str,
 ) -> None:
-    """Split labelled siblings; otherwise keep their rows in one table."""
+    """Split labeled siblings; otherwise keep their rows in one table."""
     labels = _split_subcaptions(caption)
     if len(labels) == len(tables):
         for table, (letter, sub_caption) in zip(tables, labels):
@@ -619,7 +619,7 @@ def _append_panel_records(
     wrapper_html_id: str,
     paper_id: str,
 ) -> None:
-    """Split explicitly labelled panels; otherwise merge their table grids."""
+    """Split explicitly labeled panels; otherwise merge their table grids."""
     panel_captions = []
     panel_footnotes_list = []
     for panel in panels:

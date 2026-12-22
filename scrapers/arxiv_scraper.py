@@ -1,6 +1,6 @@
 """
-arxiv_scrapper.py
-=================
+arxiv_scraper.py
+================
 
 One combined scraper for arXiv (ar5iv) papers. Replaces the old
 scraper_functions.py + all_scraper.py split.
@@ -18,7 +18,7 @@ directory (default "<year>_<month>", e.g. "25_04/"):
         HTMLs/
             <paper_id>.html      # raw ar5iv HTML
         paragraphs/
-            <paper_id>.json      # {"paragraphs": {"<paper_id>_1": "...", ...}}
+            <paper_id>.json      # {"paper_id": ..., "paragraphs": {"<paper_id>_1": "...", ...}}
         metadata/
             <paper_id>.json      # title, abstract, categories, counts, url
 
@@ -55,13 +55,13 @@ What changed vs. the old scraper
 
 Usage
 -----
-    python3 arxiv_scrapper.py <year> <month> [--max_papers N] [--start_id N]
-                              [--output_dir DIR] [--delay SECONDS]
+    python3 arxiv_scraper.py <year> <month> [--max_papers N] [--start_id N]
+                             [--output_dir DIR] [--delay SECONDS]
 
 Example
 -------
-    python3 arxiv_scrapper.py 2025 04    # scrape ALL papers from April 2025
-                                         # -> saved under 25_04/
+    python3 arxiv_scraper.py 2025 04    # scrape ALL papers from April 2025
+                                        # -> saved under 25_04/
 """
 
 from __future__ import annotations
@@ -94,7 +94,8 @@ RETRY_BACKOFF_SECONDS = 5.0
 # withdrawn submission, or a conversion failure) instead of a 404. Anything
 # smaller than this is treated as "nothing worth recording" and skipped --
 # but note this is NOT the same as "paper doesn't exist": scraping continues
-# to the next ID either way, only a real 404 stops the month's scan.
+# to the next ID. The month's scan stops at a 404, or when every download
+# attempt for a page fails.
 MIN_HTML_SIZE_BYTES = 15 * 1024  # 15 KB
 
 # A paragraph fragment this short (in words) is almost never a complete
@@ -368,7 +369,7 @@ def parse_figures(soup: BeautifulSoup, paper_url: str) -> List[dict]:
 
 def _extract_table_rows(table_tag: Tag) -> List[List[str]]:
     """Turn an HTML <table> into a list of rows, each a list of cell texts
-    (math-aware, whitespace-normalised). Header/body distinction is not
+    (math-aware, whitespace-normalized). Header/body distinction is not
     tracked separately -- ar5iv usually marks header cells with <th> but
     downstream consumers rarely need that split for text-only use, so all
     rows are returned in document order."""
@@ -658,7 +659,7 @@ def merge_incomplete_paragraphs(paragraphs: List[str]) -> List[str]:
 
     Fragments are merged FORWARD into the next paragraph by default (a
     colon/semicolon or a short lead-in usually introduces what follows).
-    If the merging leaves a trailing fragment with nothing after it (it was
+    If merging leaves a trailing fragment with nothing after it (it was
     the last paragraph in the document), it's merged BACKWARD into the
     previous paragraph instead.
     """
@@ -688,7 +689,7 @@ def extract_paragraphs(soup: BeautifulSoup) -> List[str]:
     """
     Extract the text of every body paragraph (<p class="ltx_p">), in
     document order, with math converted to LaTeX-ish text and whitespace
-    normalised, EXCLUDING paragraphs that live inside a figure/table
+    normalized, EXCLUDING paragraphs that live inside a figure/table
     (those belong to captions/table cells, not the running text) or inside
     the abstract (captured separately). Incomplete fragments -- see
     merge_incomplete_paragraphs -- are stitched back together.
@@ -753,13 +754,14 @@ def download_image(url: str, dest_path: Path) -> bool:
 #       HTMLs/
 #           <paper_id>.html
 #       paragraphs/
-#           <paper_id>.json          # {"<paper_id>_1": "...", ...}
+#           <paper_id>.json          # {"paper_id": ..., "paragraphs": {"<paper_id>_1": "...", ...}}
 #       metadata/
 #           <paper_id>.json          # title, abstract, categories, counts, url
 
 
 def _ensure_output_subdirs(output_dir: Path) -> dict:
-    """Create (if needed) and return the paths of the five output subfolders."""
+    """Create (if needed) and return the paths of the five output subfolders
+    and figures/images/."""
     subdirs = {
         "figures": output_dir / "figures",
         "images": output_dir / "figures" / "images",
@@ -796,8 +798,8 @@ def process_paper(
     Returns
     -------
     bool: True if a paper was found at this ID (whether or not its data was
-    actually saved -- see MIN_HTML_SIZE_BYTES), False only when no paper
-    exists at this ID at all (used by scrape_month to know when to stop).
+    actually saved -- see MIN_HTML_SIZE_BYTES), False when the page returned a
+    404 or every download attempt failed (scrape_month stops in both cases).
     """
     full_id = f"{year}{month}.{paper_id}"
     paper_url = ARXIV_HTML_BASE + full_id
@@ -805,8 +807,8 @@ def process_paper(
 
     fetch_result = fetch_soup(paper_url)
     if fetch_result is None:
-        # Genuinely doesn't exist (404, or every retry failed) -- the
-        # caller (scrape_month) treats this as "end of month".
+        # Either a 404 or every retry failed -- the caller (scrape_month)
+        # treats both as "end of month".
         return False
     soup, html_size = fetch_result
 
@@ -952,7 +954,8 @@ def scrape_month(
 ) -> None:
     """
     Iterate over arXiv paper IDs for a given *year*/*month* and scrape each
-    one until a 404 is returned (no more papers exist for that month).
+    one until a page returns a 404 or can't be downloaded after every retry.
+    Both are treated as the end of the month.
     """
     log.info(
         "=== Scraping %s/%s (starting at %s.%05d) ===",
@@ -1053,7 +1056,7 @@ def main() -> None:
         type=str,
         default=None,
         help="Directory to save .json/.html files into "
-        "(default: '<year>_<month>', e.g. '2025_04')",
+        "(default: '<year>_<month>', e.g. '25_04')",
     )
     parser.add_argument(
         "--delay",

@@ -223,7 +223,6 @@ def target_mask(record):
 
 
 def collate_reviewed(batch):
-    # Keep each question's accepted route choices together when making a batch.
     """Put examples into a batch while keeping all their accepted route choices."""
     import torch
 

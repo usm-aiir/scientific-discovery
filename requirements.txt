@@ -1,4 +1,4 @@
-# Live retrieval and both experiments. torch stays below 2.14 because colpali-engine
+# The live system and the experiments. torch stays below 2.14 because colpali-engine
 # (figure retrieval) does not support 2.14 yet.
 torch==2.13.0
 transformers==5.17.0

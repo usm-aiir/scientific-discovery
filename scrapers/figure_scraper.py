@@ -19,7 +19,7 @@ Output layout
 │               ├── 2.png
 │               └── ...
 ├── captions/
-│   └── <year>_<month>.tsv        columns: paper_id, figure_id, sub_id, caption, sub_caption
+│   └── <year>_<month>.tsv        columns: paper_id, figure_id, sub_id, html_id, caption, sub_caption
 ├── references/
 │   └── ref_<year>_<month>.tsv    columns: paper_id, figure_id, reference_text
 └── figure_metadata_<year>_<month>.tsv   columns: url, paper_id, title, abstract, categories
@@ -495,7 +495,8 @@ def process_paper(
     Returns
     -------
     bool
-        True if the paper was found and processed successfully, False otherwise.
+        True if a page was found, even if it was skipped for having no
+        parseable content. False if it is missing or could not be downloaded.
     """
     full_id = f"{year}{month}.{paper_id}"
     paper_url = ARXIV_HTML_BASE + full_id
@@ -608,10 +609,10 @@ def _load_scraped_ids(captions_path: Path) -> set[str]:
     """
     Return the set of paper_ids already written to *captions_path*.
 
-    Reads from the captions TSV (not metadata) so that only papers with
-    actual caption data written are considered done. This prevents a gap
-    where metadata was written for a paper but the scrape was interrupted
-    before captions were saved — those papers will be re-scraped on resume.
+    Captions are written before references and metadata, so a paper whose
+    scrape was interrupted after its captions were saved counts as done and
+    its missing references or metadata are not filled in on resume. Papers
+    without figures have no caption rows, so they are scraped again.
 
     Returns an empty set when the file does not yet exist.
     """
@@ -653,8 +654,8 @@ def scrape_month(
 
     Already-scraped papers are detected automatically by reading the existing
     captions TSV; any paper whose ID already appears there is skipped without
-    making a network request. Using captions (not metadata) ensures papers
-    where the scrape was interrupted mid-write get properly re-scraped.
+    making a network request, even if its references or metadata were never
+    written (see ``_load_scraped_ids``).
 
     Parameters
     ----------
