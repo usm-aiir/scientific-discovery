@@ -1,0 +1,122 @@
+"""Write an answer from the kept evidence, citing it as [E1], [E2], ...
+
+    python -m Orchestrator.generate_answer --input selected.jsonl --model <model folder> --output answers.jsonl
+
+Each input line is a select_evidence result. The model sees the question and every kept item
+(figures as images with their caption and the sentences that mention them) and answers from
+those items only. Citations that point to no kept item are listed under bad_citations.
+"""
+
+import argparse
+import json
+import re
+import time
+from pathlib import Path
+
+from .judging.relevance import load_figure, render_item
+
+PROMPT = (
+    "You answer questions about scientific papers using only the evidence you are given. "
+    "Each evidence item has an id such as E1 and is a table, a figure or a paragraph.\n"
+    "- Start with a direct answer to the question, then give the supporting details.\n"
+    "- After each statement, put the id of the item that supports it in brackets, for example [E2].\n"
+    "- Copy numbers exactly as the evidence gives them, with their units and conditions.\n"
+    "- Do not add facts that are not in the evidence.\n"
+    "- If the evidence answers only part of the question, answer that part and say plainly "
+    "which part the evidence does not cover.\n"
+    "- If no item helps, say that the evidence does not answer the question."
+)
+MAX_NEW_TOKENS = 800
+CITATION = re.compile(r"\bE(\d+)\b")
+
+
+def answer_tokens(processor, tokens):
+    """The tokens after Gemma's last thought block, if it wrote one even with thinking off."""
+    end = processor.tokenizer.convert_tokens_to_ids("<channel|>")
+    ids = tokens.tolist()
+    if not isinstance(end, int) or end == processor.tokenizer.unk_token_id or end not in ids:
+        return tokens
+    return tokens[len(ids) - ids[::-1].index(end):]
+
+
+class AnswerWriter:
+    """Load the model once, then write answers with answer(selected)."""
+
+    def __init__(self, model_path, device="cuda:0", max_new_tokens=MAX_NEW_TOKENS):
+        import torch
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+
+        self.model_path, self.device, self.max_new_tokens = str(model_path), device, max_new_tokens
+        self.processor = AutoProcessor.from_pretrained(model_path)
+        self.model = AutoModelForImageTextToText.from_pretrained(
+            model_path, dtype=torch.bfloat16, attn_implementation="sdpa",
+            device_map="auto" if device == "auto" else {"": device}).eval()
+        self.input_device = self.model.get_input_embeddings().weight.device
+
+    def messages(self, selected):
+        """Chat messages: the question, then each kept item with its id."""
+        content = [{"type": "text", "text": f"Question: {selected['query']}\n\nEvidence:"}]
+        for item in selected["evidence"]:
+            if item["modality"] == "figure":
+                content.append({"type": "text", "text": f"\n[{item['citation_id']}] Figure:"})
+                content.append({"type": "image", "image": load_figure(item["content"]["image_path"])})
+            text, _ = render_item(item, table_columns=True)
+            content.append({"type": "text", "text": f"\n[{item['citation_id']}] {text}\n"})
+        if not selected["evidence"]:
+            content.append({"type": "text", "text": "\n(no evidence was found)\n"})
+        content.append({"type": "text", "text": "\nAnswer the question from this evidence."})
+        return [{"role": "system", "content": [{"type": "text", "text": PROMPT}]},
+                {"role": "user", "content": content}]
+
+    def answer(self, selected):
+        """The answer text, the ids it cites, and any ids that match no kept item."""
+        import torch
+
+        messages = self.messages(selected)
+        inputs = self.processor.apply_chat_template(
+            messages, tokenize=True, return_dict=True, return_tensors="pt",
+            add_generation_prompt=True, enable_thinking=False).to(self.input_device)
+        start = time.time()
+        with torch.inference_mode():
+            output = self.model.generate(**inputs, max_new_tokens=self.max_new_tokens, do_sample=False)
+        new_tokens = output[0, inputs["input_ids"].shape[1]:]
+        text = self.processor.decode(answer_tokens(self.processor, new_tokens), skip_special_tokens=True)
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+        for part in messages[1]["content"]:
+            if part["type"] == "image":
+                part["image"].close()
+        known = {item["citation_id"] for item in selected["evidence"]}
+        cited = sorted({f"E{n}" for n in CITATION.findall(text)}, key=lambda c: int(c[1:]))
+        return {"answer": text, "cited": cited, "bad_citations": [c for c in cited if c not in known],
+                "input_tokens": int(inputs["input_ids"].shape[1]), "output_tokens": int(new_tokens.shape[0]),
+                "hit_token_limit": int(new_tokens.shape[0]) >= self.max_new_tokens,
+                "seconds": round(time.time() - start, 1)}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--input", type=Path, required=True, help="select_evidence output (.jsonl)")
+    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True, help="New .jsonl file")
+    parser.add_argument("--device", default="cuda:0", help="cuda:N, or auto to spread over all GPUs")
+    args = parser.parse_args(argv)
+    if args.output.exists():
+        parser.error("Output exists; choose a fresh path")
+
+    writer = AnswerWriter(args.model, args.device)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with args.input.open(encoding="utf-8") as source, args.output.open("x", encoding="utf-8") as out:
+        for line in source:
+            selected = json.loads(line)
+            result = {"query_id": selected["query_id"], "query": selected["query"], "model": writer.model_path,
+                      "evidence_ids": [item["citation_id"] for item in selected["evidence"]],
+                      **writer.answer(selected)}
+            out.write(json.dumps(result, ensure_ascii=False) + "\n")
+            out.flush()
+            print(f"{result['query_id']}: {result['output_tokens']} tokens, cited {len(result['cited'])}, "
+                  f"bad {len(result['bad_citations'])}, {result['seconds']} s", flush=True)
+    print(f"Done -> {args.output}")
+
+
+if __name__ == "__main__":
+    main()
