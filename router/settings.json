@@ -1,8 +1,8 @@
 {
-  "router_checkpoint": "../model/modernbert_v2",
+  "router_checkpoint": "model/modernbert_v2",
   "router_cutoff": 0.02,
-  "stage1_index": "../../table_retrieval/model/index",
-  "stage2_checkpoint": "../../table_retrieval/model/cell_model",
+  "stage1_index": "../table_retrieval/model/index",
+  "stage2_checkpoint": "../table_retrieval/model/cell_model",
   "stage1_rerank": true,
   "stage2_max_length": 512,
   "table_top_k": 5,

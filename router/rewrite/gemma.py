@@ -3,7 +3,7 @@
 Used by the reformulation experiments (llm.ChatModel reads the same folder) and by the
 Orchestrator's judge (Orchestrator/judging/run_gemma.py). Download once, no GPU needed:
 
-    python -m rewrite_src.gemma --download
+    python -m router.rewrite.gemma --download
 """
 
 import argparse
@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from router_src.data import file_hash, write_json
+from router.routing.data import file_hash, write_json
 
 MODEL_ID = "google/gemma-4-E4B-it"
 REVISION = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
@@ -69,7 +69,7 @@ class GemmaModel:
                 raise RuntimeError("Gemma needs a GPU that supports bf16")
         path = Path(self.settings["model_path"])
         if not (path / "prepared.json").is_file():
-            raise FileNotFoundError("Download Gemma first: python -m rewrite_src.gemma --download")
+            raise FileNotFoundError("Download Gemma first: python -m router.rewrite.gemma --download")
         prepared = json.loads((path / "prepared.json").read_text())
         if prepared.get("model") != MODEL_ID or prepared.get("revision") != REVISION:
             raise ValueError("The downloaded Gemma does not match the pinned revision")

@@ -4,9 +4,9 @@ Only the model is loaded here; what to ask and how to read the answer live in
 reformulate.py. Generation is batched with left padding, which gives the same
 greedy output as one prompt at a time up to bf16 rounding.
 
-Download the pinned Gemma once (about 16 GB, no GPU needed), from router/:
+Download the pinned Gemma once (about 16 GB, no GPU needed):
 
-    python -m rewrite_src.gemma --download
+    python -m router.rewrite.gemma --download
 """
 
 import json

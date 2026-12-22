@@ -7,10 +7,9 @@ from pathlib import Path
 from time import perf_counter
 from typing import Protocol
 
-from router_src.data import MODALITIES, ROUTES, validate_cutoff
-from router_src.inference import ModernBERTRouter, validate_query
-
 from .contract import validate_result
+from .routing.data import MODALITIES, ROUTES, validate_cutoff
+from .routing.model import ModernBERTRouter, validate_query
 
 DEFAULT_CONFIG = Path(__file__).with_name("settings.json")
 TABLE_CONTENT = ("caption", "sub_caption", "rows", "footnotes", "units")

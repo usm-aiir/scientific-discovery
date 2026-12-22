@@ -13,9 +13,9 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import urlopen
 
-from router_src.data import checkpoint_task, file_hash, write_json
+from router.routing.data import checkpoint_task, file_hash, write_json
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parent
 MANIFEST = Path(__file__).with_name('release.json')
 REPOSITORY = 'usm-aiir/scientific-discovery'
 DIRECTORIES = {'model': 'model/modernbert_v2', 'data': 'data'}

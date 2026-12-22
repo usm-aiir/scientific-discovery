@@ -1,4 +1,7 @@
-"""Shared code for loading, training and checking the router."""
+"""The router model: a ModernBERT classifier over the seven routes.
+
+Create, load, train and score it here; ModernBERTRouter (at the end) is what search.py uses.
+"""
 
 import json
 from pathlib import Path
@@ -7,8 +10,8 @@ from types import SimpleNamespace
 import torch
 from tqdm import tqdm
 
-from .data import (ROUTES, ROUTE_LABELS, checkpoint_task,
-                   configure_classifier, routing_metrics, target_mask)
+from .data import (ROUTES, ROUTE_LABELS, checkpoint_task, configure_classifier, file_hash,
+                   routing_metrics, select_route, target_mask, validate_cutoff)
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / 'data'
@@ -39,7 +42,7 @@ def latest_checkpoint():
             return candidate
         except (OSError, ValueError, TypeError, AttributeError):
             continue
-    raise FileNotFoundError('No completed ModernBERT checkpoint. Run python -m router_src.train first.')
+    raise FileNotFoundError('No completed ModernBERT checkpoint. Run python -m router.routing.train first.')
 
 
 def create_classifier(model_name, revision, max_length):
@@ -175,3 +178,43 @@ def evaluate(model, tokenizer, records, batch_size, device):
     metrics = routing_metrics(records, predictions)
     metrics['loss'] = loss_sum / len(records)
     return metrics, outputs
+
+
+# ---------------------------------------------------------------- using a trained router
+
+def validate_query(query):
+    """Check that the question contains some text."""
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError('Enter a nonempty question')
+
+
+class ModernBERTRouter:
+    """Use ModernBERT to choose tables, figures, text, or a combination."""
+    def __init__(self, checkpoint, device, cutoff=None):
+        """Load the saved router and keep the settings needed to use it."""
+        self.model, self.tokenizer = load_checkpoint(checkpoint, torch.device(device))
+        self.device = torch.device(device)
+        self.cutoff = validate_cutoff(cutoff)
+        self.provenance = {
+            'checkpoint': str(checkpoint),
+            'config_sha256': file_hash(Path(checkpoint) / 'config.json'),
+            'max_length': self.model.config.router_max_length,
+            'model_input_fields': ['query'], 'device': str(self.device), 'cutoff': self.cutoff,
+        }
+
+    @torch.inference_mode()
+    def route(self, query):
+        """Look at the original question and choose where to search."""
+        validate_query(query)
+        checkpoint_task(self.model.config)
+        inputs = encode_queries(self.tokenizer, [query],
+                                       self.model.config.router_max_length, self.device)
+        with mixed_precision(self.device):
+            logits = self.model(**inputs).logits.float()[0]
+        if logits.shape != (len(ROUTES),) or not torch.isfinite(logits).all():
+            raise ValueError('Expected seven finite router logits')
+        probabilities = logits.softmax(-1).cpu().tolist()
+        route, sources = select_route(probabilities, self.cutoff)
+        return {'route': route, 'label': '+'.join(route),
+                'probabilities': dict(zip(ROUTE_LABELS, probabilities)),
+                'source_probabilities': sources, 'provenance': self.provenance}

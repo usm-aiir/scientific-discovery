@@ -3,9 +3,9 @@
 Searching is cheap and the model is not, so the model runs once here and
 evaluate.py replays the saved reformulations against each source.
 
-    python -m rewrite_src.generate --device cuda:1                 # all four Val sets
-    python -m rewrite_src.generate --device cuda:1 --limit 8       # quick look
-    python -m rewrite_src.generate --resume results/reformulation_val_...
+    python -m router.rewrite.generate --device cuda:1                 # all four Val sets
+    python -m router.rewrite.generate --device cuda:1 --limit 8       # quick look
+    python -m router.rewrite.generate --resume results/reformulation_val_...
 
 Writes results/reformulation_<split>_<time>/ with reformulations.jsonl (one line per
 question: both modes), protocol.json (model, prompts, input hashes) and summary.json.
@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
 
-from router_src.data import file_hash, write_json
+from router.routing.data import file_hash, write_json
 from . import reformulate
 from .llm import DEFAULT_MODEL_DIR as DEFAULT_MODEL, ChatModel
 

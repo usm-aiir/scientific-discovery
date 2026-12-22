@@ -58,7 +58,7 @@ CUDA_VISIBLE_DEVICES=0 python -m text_retrieval.full_ranking --task figure
 
 ## Live search
 
-The router reads `text.model` and `text.vectors` from `router/pipeline/settings.json`: the fine-tuned model `full_ranking/paragraph_revised_v1/best_sbert_model` and its cached vectors (about 5 GB, all on one GPU). Live search gives the same Val nDCG@10 as the full ranking (0.597).
+The router reads `text.model` and `text.vectors` from `router/settings.json`: the fine-tuned model `full_ranking/paragraph_revised_v1/best_sbert_model` and its cached vectors (about 5 GB, all on one GPU). Live search gives the same Val nDCG@10 as the full ranking (0.597).
 
 ## Results (revised questions, paragraphs, full ranking)
 

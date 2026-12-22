@@ -9,7 +9,7 @@ from pathlib import Path
 import statistics
 from time import perf_counter
 
-from router_src.data import evaluation_coverage, file_hash, load_records, write_json
+from router.routing.data import evaluation_coverage, file_hash, load_records, write_json
 
 from ..judging import assess_evidence, check_coverage, grounding, propose_answer, run_gemma
 from ..judging.run_gemma import GemmaAssessor, load_settings

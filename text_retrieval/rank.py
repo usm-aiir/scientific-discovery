@@ -25,7 +25,7 @@ def cache_folder(cache_dir, model_name, corpus_name, precision):
     """
     The vector-cache folder of one model and corpus, e.g.
     emb_sentence-transformers_all-mpnet-base-v2__paragraph_len384__fp16.
-    search.py and router/pipeline/settings.json point at these names, so keep the rule.
+    search.py and router/settings.json point at these names, so keep the rule.
     """
     safe = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{model_name}__{corpus_name}__{precision}")
     return Path(cache_dir) / f"emb_{safe}"

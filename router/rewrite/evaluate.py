@@ -1,7 +1,7 @@
 """Does reformulating the question find better items? Replay saved reformulations per source.
 
-    python -m rewrite_src.evaluate results/reformulation_val_<time> --device cuda:1
-    python -m rewrite_src.evaluate results/reformulation_val_<time> --sources table text --limit 20
+    python -m router.rewrite.evaluate router/results/reformulation_val_<time> --device cuda:1
+    python -m router.rewrite.evaluate router/results/reformulation_val_<time> --sources table text --limit 20
 
 Each question is searched in every source that holds its answer: Table questions in
 table, Paragraph questions in text, Figure questions in figure, Mixed questions in all
@@ -36,8 +36,8 @@ from time import perf_counter
 
 import numpy as np
 
-from router_src.data import file_hash, write_json
-from pipeline.labels import METRICS, SET_SOURCES, item_id, load_labels, score
+from router.labels import METRICS, SET_SOURCES, item_id, load_labels, score
+from router.routing.data import file_hash, write_json
 from .fusion import anchored_weights, rrf
 from .reformulate import source_queries
 
@@ -156,10 +156,10 @@ def summarize(traces, sources):
 
 
 def main(argv=None):
-    from pipeline.search import DEFAULT_CONFIG, load_config
+    from router.search import DEFAULT_CONFIG, load_config
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("reformulations", type=Path, help="Folder written by rewrite_src.generate")
+    parser.add_argument("reformulations", type=Path, help="Folder written by router.rewrite.generate")
     parser.add_argument("--sources", nargs="+", default=list(SOURCES), choices=SOURCES)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--device", default="cuda:0")

@@ -12,7 +12,7 @@ import argparse
 import json
 from pathlib import Path
 
-from pipeline.contract import validate_package
+from router.contract import validate_package
 
 from .judging.relevance import RelevanceJudge
 
@@ -81,7 +81,7 @@ def main(argv=None):
 
     settings = load_judge_settings(args.settings)
     if args.query:
-        from pipeline.search import RoutedSearch, load_config
+        from router.search import RoutedSearch, load_config
         packages = [RoutedSearch.from_config(load_config()).search(args.query, query_id=args.query_id)]
     else:
         packages = (json.loads(line) for line in args.input.open(encoding="utf-8") if line.strip())

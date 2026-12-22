@@ -16,7 +16,7 @@ item is identified by its modality and id together. mixed_id() gives the T_/F_ f
 the Mixed qrels use.
 """
 
-from router_src.data import MODALITIES, ROUTES
+from router.routing.data import MODALITIES, ROUTES
 
 RESULT_STATUSES = ("complete", "partial", "error", "unavailable")
 PACKAGE_STATUSES = ("complete", "partial", "error")

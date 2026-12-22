@@ -7,7 +7,7 @@ help answer it, and numbers the kept items E1, E2, ... so the answer can cite th
 ## How it works
 
 `select_evidence.py` reads one retrieval package (the format in
-`router/pipeline/contract.py`). For each item, `judging/relevance.py` shows
+`router/contract.py`). For each item, `judging/relevance.py` shows
 Gemma-4-12B the question and the item and asks whether the item is relevant,
 yes or no. Instead of generating an answer, we read the probability of "yes" for
 the model's next word. The item is kept if that probability is at least

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import torch
 
-from . import common
+from . import model as router_model
 from .data import (CUTOFF_GRID, ROUTE_IDS, TARGET_COVERAGE, check_test_coverage,
                    evaluation_coverage, file_hash, load_records, routing_metrics,
                    select_route, validate_cutoff, write_json)
@@ -28,13 +28,13 @@ def main(argv=None):
     parser.add_argument('--batch-size', type=int, default=1)
     parser.add_argument('--output', type=Path, help='New output directory; refuses to overwrite existing results.')
     parser.add_argument('--cutoff', type=float,
-                        help='Search every source with probability at least this, as pipeline/settings.json does.')
+                        help='Search every source with probability at least this, as router/settings.json does.')
     parser.add_argument('--choose-cutoff', action='store_true',
                         help=f'Val only: try {list(CUTOFF_GRID)} and pick the highest cutoff with '
                              f'coverage >= {TARGET_COVERAGE}.')
     parser.add_argument('--allow-partial-test', action='store_true', help='Explicitly permit scoring an incomplete accepted Test subset.')
     args = parser.parse_args(argv)
-    data_file = (args.data_file or common.DATA_DIR / (args.split + '.json')).resolve()
+    data_file = (args.data_file or router_model.DATA_DIR / (args.split + '.json')).resolve()
     try:
         if args.batch_size <= 0:
             raise ValueError('Batch size must be positive')
@@ -50,13 +50,13 @@ def main(argv=None):
         records = load_records(data_file, args.split)
         if file_hash(data_file) != data_hash:
             raise ValueError('Evaluation data changed while loading')
-        checkpoint = (args.checkpoint or common.latest_checkpoint()).resolve()
-        common.checkpoint_file_task(checkpoint)
+        checkpoint = (args.checkpoint or router_model.latest_checkpoint()).resolve()
+        router_model.checkpoint_file_task(checkpoint)
     except (OSError, ValueError, KeyError) as error:
         parser.error(str(error))
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    model, tokenizer = common.load_checkpoint(checkpoint, device)
-    metrics, predictions = common.evaluate(model, tokenizer, records, args.batch_size, device)
+    model, tokenizer = router_model.load_checkpoint(checkpoint, device)
+    metrics, predictions = router_model.evaluate(model, tokenizer, records, args.batch_size, device)
     if file_hash(data_file) != data_hash:
         raise ValueError('Evaluation data changed during inference; results refused')
     if args.choose_cutoff:
@@ -79,7 +79,7 @@ def main(argv=None):
     if manifest_hash and file_hash(data_file.parent / 'manifest.json') != manifest_hash:
         raise ValueError('Evaluation manifest changed during inference; results refused')
     run_id = args.split.lower() + '_' + datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S_%f')
-    output = args.output or common.RESULTS_DIR / run_id
+    output = args.output or router_model.RESULTS_DIR / run_id
     output.mkdir(parents=True, exist_ok=False)
     settings = {'checkpoint': str(checkpoint), 'checkpoint_config_sha256': file_hash(checkpoint / 'config.json'),
                 'data_file': str(data_file), 'data_sha256': data_hash, 'manifest_sha256': manifest_hash, 'split': args.split,

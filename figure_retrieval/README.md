@@ -90,7 +90,7 @@ A scan saves checkpoints and continues where it stopped if you run the same comm
 
 ## Live search
 
-Build the index once from a scan's saved vectors, then point `figure.index` in `router/pipeline/settings.json` at it:
+Build the index once from a scan's saved vectors, then point `figure.index` in `router/settings.json` at it:
 
 ```
 python -m figure_retrieval.search build --vectors <vectors folder> --output <new index folder>

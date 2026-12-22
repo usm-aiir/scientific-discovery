@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from rewrite_src.gemma import GemmaModel, MODEL_ID, REVISION, validate_settings
+from router.rewrite.gemma import GemmaModel, MODEL_ID, REVISION, validate_settings
 from ..evidence.organize_evidence import model_evidence
 from ..evidence.load_figures import load_images
 from .assess_evidence import PROMPT

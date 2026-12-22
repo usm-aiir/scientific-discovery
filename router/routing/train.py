@@ -11,7 +11,7 @@ from pathlib import Path
 import torch
 from torch.utils.data import DataLoader
 
-from . import common
+from . import model as router_model
 from .data import (ROUTES, ROUTING_TASK, collate_reviewed, describe_records,
                    file_hash, load_records, write_json)
 
@@ -42,8 +42,8 @@ def main(argv=None):
             raise ValueError('Epochs, batch sizes, accumulation steps and maximum length must be positive')
         if not math.isfinite(args.learning_rate) or args.learning_rate <= 0:
             raise ValueError('Learning rate must be finite and positive')
-        files = {'Train': (args.train_file or common.DATA_DIR / 'Train.json').resolve(),
-                 'Val': (args.val_file or common.DATA_DIR / 'Val.json').resolve()}
+        files = {'Train': (args.train_file or router_model.DATA_DIR / 'Train.json').resolve(),
+                 'Val': (args.val_file or router_model.DATA_DIR / 'Val.json').resolve()}
         hashes = {split: file_hash(path) for split, path in files.items()}
         training = load_records(files['Train'], 'Train')
         validation = load_records(files['Val'], 'Val')
@@ -72,7 +72,7 @@ def main(argv=None):
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    model, tokenizer = common.create_classifier(args.model, args.revision, args.max_length)
+    model, tokenizer = router_model.create_classifier(args.model, args.revision, args.max_length)
     model.to(device)
     loader = DataLoader(training, batch_size=args.batch_size, shuffle=True, collate_fn=collate_reviewed,
                         generator=torch.Generator().manual_seed(args.seed))
@@ -80,7 +80,7 @@ def main(argv=None):
     steps = math.ceil(len(loader) / args.accumulation_steps) * args.epochs
     scheduler = get_linear_schedule_with_warmup(optimizer, num_warmup_steps=int(0.1 * steps), num_training_steps=steps)
     run_id = datetime.now(timezone.utc).strftime('run_%Y%m%d_%H%M%S_%f')
-    checkpoint, results = common.MODEL_DIR / run_id, common.RESULTS_DIR / run_id
+    checkpoint, results = router_model.MODEL_DIR / run_id, router_model.RESULTS_DIR / run_id
     checkpoint.mkdir(parents=True, exist_ok=False)
     results.mkdir(parents=True, exist_ok=False)
     settings = {**check, 'model': args.model, 'revision': args.revision, 'epochs': args.epochs,
@@ -94,10 +94,10 @@ def main(argv=None):
     history, best_score = [], -1.0
     selection = None
     for epoch in range(1, args.epochs + 1):
-        loss = common.train_epoch(model, tokenizer, loader, optimizer, scheduler, args.accumulation_steps, device)
+        loss = router_model.train_epoch(model, tokenizer, loader, optimizer, scheduler, args.accumulation_steps, device)
         if hashes != {split: file_hash(path) for split, path in files.items()}:
             raise ValueError('Input data changed during training; checkpoint refused')
-        metrics, outputs = common.evaluate(model, tokenizer, validation, args.batch_size, device)
+        metrics, outputs = router_model.evaluate(model, tokenizer, validation, args.batch_size, device)
         entry = {'epoch': epoch, 'train_loss': loss, 'validation': metrics}
         history.append(entry)
         score = metrics['known_acceptable_route_match_rate']

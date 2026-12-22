@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from pipeline.contract import RESULT_STATUSES as STATUSES, validate_header
+from router.contract import RESULT_STATUSES as STATUSES, validate_header
 LOCATORS = (
     'paper_id', 'table_id', 'cell_id', 'row', 'column', 'document_id', 'chunk_id',
     'figure_id', 'subfigure_id', 'evidence_id', 'source_id', 'page', 'section',
@@ -37,7 +37,7 @@ items do not answer a question asking for one common item.
 
 
 def validate_retrieval(retrieval_results):
-    """Check the package fields shared with the router (router/pipeline/contract.py)."""
+    """Check the package fields shared with the router (router/contract.py)."""
     validate_header(retrieval_results)
 
 

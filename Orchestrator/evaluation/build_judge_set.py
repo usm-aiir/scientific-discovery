@@ -54,7 +54,7 @@ def load_labels(path, query_prefix=""):
 
 def grade_items(package, question_type, labels):
     """Grade of every retrieved item, or None if the labels do not cover it."""
-    from pipeline.contract import mixed_id
+    from router.contract import mixed_id
 
     grades = {}
     for modality, result in package["modalities"].items():
@@ -80,7 +80,7 @@ def main(argv=None):
     if set(args.types) - set(types):
         parser.error(f"{args.split} has no labels for: {sorted(set(args.types) - set(types))}")
 
-    from pipeline.search import RoutedSearch, load_config
+    from router.search import RoutedSearch, load_config
 
     args.output.mkdir(parents=True, exist_ok=True)
     out_file = args.output / "packages.jsonl"

@@ -73,19 +73,19 @@ nDCG@5, 250 questions per set:
 
 ## Run it
 
-From `router/`:
+From the repository root:
 
 ```bash
 # 0. Download Gemma
-python -m rewrite_src.gemma --download
+python -m router.rewrite.gemma --download
 
 # 1. Ask Gemma about every Val question (~16 GB on one GPU)
-python -m rewrite_src.generate --device cuda:1 --limit 8      # quick look first
-python -m rewrite_src.generate --device cuda:1
-python -m rewrite_src.generate --resume results/reformulation_val_<time>   # continue after a stop
+python -m router.rewrite.generate --device cuda:1 --limit 8      # quick look first
+python -m router.rewrite.generate --device cuda:1
+python -m router.rewrite.generate --resume router/results/reformulation_val_<time>   # continue after a stop
 
 # 2. Score every arm (figure needs the figure index)
-python -m rewrite_src.evaluate results/reformulation_val_<time> --sources table text
+python -m router.rewrite.evaluate router/results/reformulation_val_<time> --sources table text
 ```
 
 ## Background reading

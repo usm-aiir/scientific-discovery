@@ -1,7 +1,7 @@
 """Run Val questions through the router and every source, end to end, and check the results.
 
-    python -m pipeline.check_integration                 # 3 questions per question set
-    python -m pipeline.check_integration --count 25      # a larger sample
+    python -m router.check_integration                 # 3 questions per question set
+    python -m router.check_integration --count 25      # a larger sample
 
 For the first N questions of each revised Val set (Table, Figure, Paragraph, Mixed; chosen
 before any model runs) this calls RoutedSearch.search exactly as a user would and checks:
@@ -9,7 +9,7 @@ before any model runs) this calls RoutedSearch.search exactly as a user would an
   - the package follows the shared format (contract.py), every source result included;
   - which sources the router chose, and whether they include the ones holding the answer;
   - for each answering source that was searched: status, and recall@k / nDCG@5 of the
-    returned items against the labels (pipeline/labels.py).
+    returned items against the labels (labels.py).
 
 A source whose search is unavailable (for example the figure index is not built) is
 reported as such, not counted as a failure of the others. Writes a new results folder
@@ -25,12 +25,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
 
-from router_src.data import file_hash, write_json
 from .contract import validate_package
 from .labels import QUESTION_SETS, SET_SOURCES, load_labels, question_file, score
+from .routing.data import file_hash, write_json
 from .search import DEFAULT_CONFIG, RoutedSearch, load_config
 
-RESULTS = Path(__file__).resolve().parents[1] / "results"
+RESULTS = Path(__file__).resolve().parent / "results"
 
 
 def select_questions(count):
