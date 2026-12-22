@@ -18,7 +18,7 @@ import os
 import warnings
 from pathlib import Path
 
-warnings.filterwarnings("ignore")  # silence numba performance warnings from ranx
+warnings.filterwarnings("ignore")  # hides all warnings; meant for ranx's numba ones
 
 import pandas as pd
 from ranx import Qrels, Run, compare, evaluate

@@ -47,7 +47,7 @@ Usage
 -----
     python generate_figure_queries.py \\
         --captions_tsv arxiv_data/captions/24_10.tsv \\
-        --metadata_tsv arxiv_data/metadata_24_10.tsv \\
+        --metadata_tsv arxiv_data/figure_metadata_24_10.tsv \\
         --ref_tsv      arxiv_data/references/ref_24_10.tsv \\
         --figures_dir  arxiv_data/figures \\
         --output_tsv   queries_200.tsv
@@ -56,7 +56,7 @@ Example
 -------
     python generate_figure_queries.py \\
         --captions_tsv arxiv_data/captions/24_10.tsv \\
-        --metadata_tsv arxiv_data/metadata_24_10.tsv \\
+        --metadata_tsv arxiv_data/figure_metadata_24_10.tsv \\
         --ref_tsv      arxiv_data/references/ref_24_10.tsv \\
         --figures_dir  arxiv_data/figures \\
         --output_tsv   queries_200.tsv \\
@@ -795,7 +795,7 @@ def parse_args() -> argparse.Namespace:
             "Example:\n"
             "  python generate_figure_queries.py \\\n"
             "      --captions_tsv arxiv_data/captions/24_10.tsv \\\n"
-            "      --metadata_tsv arxiv_data/metadata_24_10.tsv \\\n"
+            "      --metadata_tsv arxiv_data/figure_metadata_24_10.tsv \\\n"
             "      --ref_tsv      arxiv_data/references/ref_24_10.tsv \\\n"
             "      --figures_dir  arxiv_data/figures \\\n"
             "      --output_tsv   queries_200.tsv"

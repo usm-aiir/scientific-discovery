@@ -34,9 +34,8 @@ class ChatModel:
             "max_new_tokens": max_new_tokens,
         }
         prepared = self.model_path / "prepared.json"
-        if (
-            prepared.is_file()
-        ):  # written by rewrite.py --download: pinned id, revision and weight hash
+        # written by gemma.py --download: pinned id, revision and weight hash
+        if prepared.is_file():
             self.provenance.update(json.loads(prepared.read_text()))
 
     def load(self):

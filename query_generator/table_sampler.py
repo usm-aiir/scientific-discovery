@@ -193,8 +193,9 @@ def merge_dataframes(
     """
     Join the tables DataFrame with paper metadata on paper_id.
 
-    Uses a LEFT join so tables whose paper is absent from the metadata TSV
-    are still kept in the pool with blank title / abstract / category fields.
+    Tables with a blank title, abstract or caption are then dropped, which
+    includes every table whose paper is absent from the metadata TSV. Tables
+    with no categories are kept.
     """
     merged = tables_df.merge(metadata_df, on="paper_id", how="left")
 

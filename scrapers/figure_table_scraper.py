@@ -1,6 +1,6 @@
 """
-arxiv_scraper.py
-=================
+figure_table_scraper.py
+=======================
 Scrapes ar5iv (arXiv) HTML pages for a paper's metadata, figures
 (including sub-figures/panels), tables (including sub-tables/panels),
 captions, and in-text references to each figure/table — then writes
@@ -959,7 +959,8 @@ def scrape_month(
 ) -> None:
     """
     Iterate over arXiv paper IDs for a given *year* / *month* and scrape
-    each one until a 404 is returned (no more papers for that month).
+    each one. IDs with no paper are skipped, not treated as the end of the
+    month: scraping stops only at *max_papers* or after ID 99999.
 
     Parameters
     ----------
@@ -969,7 +970,7 @@ def scrape_month(
         Root directory for all output files.
     max_papers:
         Stop after processing this many papers (useful for testing).
-        Pass None to scrape until arXiv returns a 404.
+        Pass None to try every ID up to 99999.
     start_id:
         Numeric ID to begin from (default 1); useful for resuming.
     """
@@ -1033,7 +1034,7 @@ if __name__ == "__main__":
     # process_paper(test_paper_id, test_year, test_month, OUTPUT_ROOT)
 
     # ------------------------------------------------------------------
-    # SAMPLE 2 — a single full month (uncomment to run)
+    # SAMPLE 2 — a single full month (active: runs by default)
     # ------------------------------------------------------------------
     scrape_month("24", "10", OUTPUT_ROOT)
 
@@ -1044,7 +1045,7 @@ if __name__ == "__main__":
     #     scrape_month("24", m, OUTPUT_ROOT)
 
     # ------------------------------------------------------------------
-    # SAMPLE 4 — multiple years/months (capped for safety during dev)
+    # SAMPLE 4 — multiple years/months (no cap; set max_papers_per_month to test)
     # ------------------------------------------------------------------
     # scrape_range(
     #     years=["24", "25"],

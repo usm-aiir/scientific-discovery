@@ -8,7 +8,7 @@ Scrapes arXiv HTML pages (via ar5iv) for tables: caption text, full cell
 grid (headers + values, with rowspan/colspan preserved), in-text references
 to each table, and any footnotes embedded in the caption or cells.
 
-Designed to sit alongside ``arxiv_scraper.py`` and reuse the same
+Designed to sit alongside ``figure_scraper.py`` and reuse the same
 conventions. You can either run this script standalone, or import
 ``build_table_records()`` and call it from within your existing
 ``process_paper()`` to avoid a second HTTP request.
@@ -18,7 +18,7 @@ Output layout
 <output_dir>/
 ├── tables/
 │   └── <year>_<month>.jsonl        one JSON object per table / sub-table panel
-└── metadata_<year>_<month>.tsv     columns: url, paper_id, title, abstract, categories
+└── table_metadata_<year>_<month>.tsv   columns: url, paper_id, title, abstract, categories
 
 Output record shape
 -------------------
@@ -743,8 +743,8 @@ def _parse_table_references(soup: BeautifulSoup) -> dict:
     scanning body paragraphs for mentions of that table.
 
     ``table_label`` is the canonical label string extracted from the caption
-    (e.g. ``"3"``, ``"III"``, ``"A1"``).  It is also stored on each record
-    as ``table_label`` so ``build_table_records`` can join correctly.
+    (e.g. ``"3"``, ``"III"``, ``"A1"``).  It is not stored on the records:
+    ``build_table_records`` derives it again from each caption to join them.
 
     Handles:
     - Arabic numerals:   Table 3, Tab. 3, Tab 3a
@@ -1009,8 +1009,8 @@ def _write_metadata_row(
     Append one metadata row to *path* (a TSV file).
 
     Creates parent directories and writes the header on the first call.
-    The format matches the metadata TSV produced by ``arxiv_scraper.py`` so
-    ``table_sampler.py`` can read both interchangeably.
+    The columns match the metadata TSV produced by ``figure_scraper.py``.
+    ``table_sampler.py`` reads this file.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     is_new = not path.exists()

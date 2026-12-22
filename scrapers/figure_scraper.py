@@ -26,11 +26,11 @@ Output layout
 
 Usage
 -----
-    python arxiv_scraper.py <year> <month>
+    python figure_scraper.py <year> <month>
 
 Example
 -------
-    python arxiv_scraper.py 24 10   # scrapes all of October 2024
+    python figure_scraper.py 24 10   # scrapes all of October 2024
 """
 
 from __future__ import annotations
@@ -647,9 +647,9 @@ def scrape_month(
     """
     Scrape all papers for a given *year* / *month* in sequence.
 
-    Iterates over paper IDs starting from *start_id* and stops when a paper
-    is not found (indicating the end of that month's submissions), or when
-    *max_papers* papers have been processed.
+    Iterates over paper IDs starting from *start_id*. IDs with no paper are
+    skipped, not treated as the end of the month: scraping stops only when
+    *max_papers* papers have been processed or ID 99999 is reached.
 
     Already-scraped papers are detected automatically by reading the existing
     captions TSV; any paper whose ID already appears there is skipped without
@@ -741,7 +741,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(
         description="Scrape arXiv figures and metadata for a given month.",
-        epilog="Example: python arxiv_scraper.py 24 10",
+        epilog="Example: python figure_scraper.py 24 10",
     )
     parser.add_argument("year", help="Two-digit year  (e.g. 24 for 2024)")
     parser.add_argument("month", help="Two-digit month (e.g. 10 for October)")

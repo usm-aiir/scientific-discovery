@@ -1,5 +1,5 @@
 """
-arxiv_scraper.py
+arxiv_scrapper.py
 =================
 
 One combined scraper for arXiv (ar5iv) papers. Replaces the old
@@ -55,12 +55,12 @@ What changed vs. the old scraper
 
 Usage
 -----
-    python3 arxiv_scraper.py <year> <month> [--max_papers N] [--start_id N]
+    python3 arxiv_scrapper.py <year> <month> [--max_papers N] [--start_id N]
                               [--output_dir DIR] [--delay SECONDS]
 
 Example
 -------
-    python3 arxiv_scraper.py 2025 04    # scrape ALL papers from April 2025
+    python3 arxiv_scrapper.py 2025 04    # scrape ALL papers from April 2025
                                          # -> saved under 25_04/
 """
 
