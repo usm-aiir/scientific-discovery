@@ -1,0 +1,66 @@
+{
+  "repository": "usm-aiir/scientific-discovery",
+  "tag": "text-retrieval-v1",
+  "models": {
+    "model": {
+      "directory": "model/paragraph_revised_v1",
+      "files": {
+        "model/paragraph_revised_v1/1_Pooling/config.json": {
+          "size_bytes": 90,
+          "sha256": "8759bdf7c77efc7df7723f64856a593c8943b71ee38baf2a88771fbaf78438f9"
+        },
+        "model/paragraph_revised_v1/2_Normalize/config.json": {
+          "size_bytes": 97,
+          "sha256": "cdb09dfca347a56aa2d691744e38d5ad3c7cbc2834e7181272b9a15328b82524"
+        },
+        "model/paragraph_revised_v1/README.md": {
+          "size_bytes": 83543,
+          "sha256": "8377ed67efa221a5759430f8540fea297ba43f45379b3c8eca4cdd177baee649"
+        },
+        "model/paragraph_revised_v1/config.json": {
+          "size_bytes": 598,
+          "sha256": "7bb6eddc3332e70e4df7d369a8e8fee724cf548c7df4aa3fc347b4eb3fdc72ac"
+        },
+        "model/paragraph_revised_v1/config_sentence_transformers.json": {
+          "size_bytes": 284,
+          "sha256": "7ee6408cd43284b0af129aa4bb7a00e80d82ba1a4980c63f96a52d50fa156d24"
+        },
+        "model/paragraph_revised_v1/model.safetensors": {
+          "size_bytes": 437967672,
+          "sha256": "284aaed1bcd42d88b7af57b22614606cd7525962fc40e314526a83ecf7e2239b"
+        },
+        "model/paragraph_revised_v1/modules.json": {
+          "size_bytes": 413,
+          "sha256": "3d02572a0455b832de67fb8e63a54981bc7e8b46e337c95e917bd8122a533bfd"
+        },
+        "model/paragraph_revised_v1/sentence_bert_config.json": {
+          "size_bytes": 241,
+          "sha256": "3084164002c0bca01b0259c5327123803fce32e660a57feb93184ffead186fc8"
+        },
+        "model/paragraph_revised_v1/tokenizer.json": {
+          "size_bytes": 710932,
+          "sha256": "46fb1f735006f52c1f9744bb05f7bc1544ec8475955af30396212c7737558d1e"
+        },
+        "model/paragraph_revised_v1/tokenizer_config.json": {
+          "size_bytes": 585,
+          "sha256": "e1141f546c839746a95a96f18d8a7afb7ba19a6cf430fac0d3d58b1d5beae1d9"
+        },
+        "model/paragraph_revised_v1/train_log.json": {
+          "size_bytes": 144711,
+          "sha256": "d4f7b636351bd724d8ec4ff6683feb87644469ad3a44f1633ca952b961d4e6c0"
+        },
+        "model/paragraph_revised_v1/training_args.bin": {
+          "size_bytes": 5649,
+          "sha256": "a1b235d8074bd70c9f3c5b1bc73cb93c7f06a7e416d7f8df41f8fd5d1542904d"
+        }
+      },
+      "parts": [
+        {
+          "filename": "text-model.tar",
+          "size_bytes": 438927360,
+          "sha256": "b15e2ec3848f94228c41e8b3f4d7721814aa7f868cf18a9968315b637554e324"
+        }
+      ]
+    }
+  }
+}

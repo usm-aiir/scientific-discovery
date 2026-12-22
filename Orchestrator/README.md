@@ -27,7 +27,8 @@ in order, then the rejected ones.
    can't use one we dropped.
 
 The model, GPU and cutoff are in `settings.json`. The model needs one 48 GB GPU and takes
-about a third of a second per item.
+about a third of a second per item. The first run downloads it from Hugging Face (23 GB) into
+`HF_HOME` (see the root README's Setup); later runs reuse it.
 
 ## What's in the folder
 

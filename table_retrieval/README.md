@@ -43,22 +43,19 @@ A cell id like `r2c3` means row 2, column 3, counting the table's header rows to
 | `cells/` | Stage 2 |
 | `data.py`, `metrics.py` | shared helpers, and the scores |
 | `settings.json` | which saved models to load, and how many tables and cells to return |
-| `assets.py`, `release.json` | download the saved models |
+| `assets.py`, `release.json`, `reranker_release.json` | download the saved models |
 | `experiments/` | build the index and train the models ([experiments/README.md](experiments/README.md)) |
 | `model/` | the saved models (not in git) |
 | `tests/` | `python -m pytest table_retrieval/tests` (kept locally, not in git yet) |
 
 ## Common tasks
 
-**Get the saved models** (once, on a new machine). This downloads the index and the cell model
-into `model/`:
+**Get the saved models** (once, on a new machine). This downloads the index, the reranker and
+the cell model into `model/`, and skips any that are already there:
 
 ```bash
 python -m table_retrieval.assets download
 ```
-
-The fine-tuned reranker is not in a release yet. Copy
-`/mnt/netstore1_home/aubin.mugisha/table_retrieval/reranker_revised_v1/epoch_1` to `model/reranker`.
 
 **Run and score a file of questions.** Each run makes a new folder under `results/`, and
 `evaluate` scores the newest one:

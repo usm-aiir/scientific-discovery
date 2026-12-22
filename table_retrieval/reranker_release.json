@@ -1,0 +1,39 @@
+{
+  "repository": "usm-aiir/scientific-discovery",
+  "tag": "table-reranker-v1",
+  "models": {
+    "reranker": {
+      "directory": "model/reranker",
+      "files": {
+        "model/reranker/config.json": {
+          "size_bytes": 842,
+          "sha256": "d600452d84f33611027b0ed998e435747f07c2c87040509565373a35e3dae0b7"
+        },
+        "model/reranker/model.safetensors": {
+          "size_bytes": 2271071852,
+          "sha256": "300a3c995c0ddff19b5dcf8de891a134ea9824ae281a537cbb7d40df1715e246"
+        },
+        "model/reranker/tokenizer.json": {
+          "size_bytes": 17098339,
+          "sha256": "425a292ab98dcc4731590fa00c2f177e450476e147aeab40db4061b4e38ba25a"
+        },
+        "model/reranker/tokenizer_config.json": {
+          "size_bytes": 409,
+          "sha256": "9dc74fea52f2666f23d5f5d52d9e2983adc82c00c9a35dadc39346ecbc9aa53a"
+        }
+      },
+      "parts": [
+        {
+          "filename": "table-reranker.tar.part0",
+          "size_bytes": 1992294400,
+          "sha256": "ef8c7fa4e4f23b2e9ab102e8d1f18f79575bb62b5bac9ca0019afac89bae2151"
+        },
+        {
+          "filename": "table-reranker.tar.part1",
+          "size_bytes": 295884800,
+          "sha256": "9236d998b78b0b1de2a5b835af53a478e3692a7f9e653531edea8bd14882541f"
+        }
+      ]
+    }
+  }
+}

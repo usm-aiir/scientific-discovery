@@ -27,6 +27,8 @@ venv/
 *.safetensors
 .DS_Store
 # Downloaded model weights, checkpoints, and local package/build caches.
+/figure_retrieval/model/
+/text_retrieval/model/
 *.bin
 *.ckpt*
 .cache/
@@ -58,3 +60,6 @@ local_docs/
 
 # Local annotation tooling and data.
 /annotation/
+
+# Local agent guidance
+AGENTS.md

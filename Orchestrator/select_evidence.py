@@ -16,24 +16,32 @@ from pathlib import Path
 
 from router.contract import validate_package
 
+from shared.downloads import hf_model
+
 from .relevance import RelevanceJudge
 
 JUDGE_SETTINGS = Path(__file__).with_name("settings.json")
 
 
 def load_judge_settings(path=JUDGE_SETTINGS):
-    """Read model_path, device and keep_threshold. A relative model_path starts at the file's folder."""
+    """Read model, revision, device and keep_threshold.
+
+    model is a Hugging Face id (downloaded at the pinned revision on first use) or a model folder;
+    a relative folder starts at the settings file's folder.
+    """
     path = Path(path).resolve()
     values = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(values, dict) or set(values) != {"model_path", "device", "keep_threshold"}:
-        raise ValueError("Judge settings need exactly model_path, device and keep_threshold")
+    if not isinstance(values, dict) or set(values) != {"model", "revision", "device", "keep_threshold"}:
+        raise ValueError("Judge settings need exactly model, revision, device and keep_threshold")
     threshold = values["keep_threshold"]
     if type(threshold) not in (int, float) or not 0 <= threshold <= 1:
         raise ValueError("keep_threshold must be a number from 0 to 1")
     if not isinstance(values["device"], str) or not values["device"].strip():
         raise ValueError("device must be a nonempty string")
-    model_path = (path.parent / Path(values["model_path"]).expanduser()).resolve()
-    return {"model_path": str(model_path), "device": values["device"], "keep_threshold": float(threshold)}
+    folder = path.parent / Path(values["model"]).expanduser()
+    model = str(folder.resolve()) if folder.is_dir() else values["model"]
+    return {"model": model, "revision": values["revision"], "device": values["device"],
+            "keep_threshold": float(threshold)}
 
 
 def select_evidence(package, judge, keep_threshold):
@@ -87,7 +95,7 @@ def main(argv=None):
         packages = [RoutedSearch.from_config(load_config()).search(args.query, query_id=args.query_id)]
     else:
         packages = (json.loads(line) for line in args.input.open(encoding="utf-8") if line.strip())
-    judge = RelevanceJudge(settings["model_path"], settings["device"])
+    judge = RelevanceJudge(hf_model(settings["model"], settings["revision"]), settings["device"])
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as out:

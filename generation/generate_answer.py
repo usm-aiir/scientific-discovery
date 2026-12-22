@@ -6,8 +6,10 @@ item (figures as images, with their caption and the sentences that mention them)
 told to answer from those items only. Any citation that points to no kept item is listed
 under bad_citations.
 
-    python -m generation.generate_answer --input selected.json --model <model folder> --output answer.jsonl
-    python -m generation.generate_answer --input selected.jsonl --model <model folder> --output answers.jsonl
+    python -m generation.generate_answer --input selected.json --output answer.jsonl
+    python -m generation.generate_answer --input selected.jsonl --output answers.jsonl
+
+The model (Qwen3-VL-8B by default) downloads from Hugging Face on first use.
 """
 
 import argparse
@@ -17,6 +19,7 @@ import time
 from pathlib import Path
 
 from Orchestrator.relevance import load_figure, render_item
+from shared.downloads import hf_model
 
 PROMPT = (
     "You answer questions about scientific papers using only the evidence you are given. "
@@ -24,13 +27,27 @@ PROMPT = (
     "- Start with a direct answer to the question, then give the supporting details.\n"
     "- After each statement, put the id of the item that supports it in brackets, for example [E2].\n"
     "- Copy numbers exactly as the evidence gives them, with their units and conditions.\n"
+    "- When you sum up several values, for example the rows of a table, check each one. Say \"all\" "
+    "or \"every\" only if every value matches; otherwise give the values that differ.\n"
+    "- Put the ids only inside the text. Do not end the answer with a list of ids or references.\n"
     "- Do not add facts that are not in the evidence.\n"
     "- If the evidence answers only part of the question, answer that part and say plainly "
     "which part the evidence does not cover.\n"
     "- If no item helps, say that the evidence does not answer the question."
 )
+MODEL, REVISION = "Qwen/Qwen3-VL-8B-Instruct", "0c351dd01ed87e9c1b53cbc748cba10e6187ff3b"
 MAX_NEW_TOKENS = 800
 CITATION = re.compile(r"\bE(\d+)\b")
+# Lines at the very end that hold only citations, such as "[E1] [E3]" or "[E1, E2]".
+CITATION_LIST_AT_END = re.compile(r"(\s*\[E\d+(?:,\s*E\d+)*\][\s,;]*)+$")
+
+
+def remove_citation_list(text):
+    """Drop a list of ids the model sometimes adds after the answer; ids inside sentences stay."""
+    lines = text.rstrip().split("\n")
+    while len(lines) > 1 and (not lines[-1].strip() or CITATION_LIST_AT_END.fullmatch(lines[-1])):
+        lines.pop()
+    return "\n".join(lines).rstrip()
 
 
 def answer_tokens(processor, tokens):
@@ -85,6 +102,7 @@ class AnswerWriter:
         new_tokens = output[0, inputs["input_ids"].shape[1]:]
         text = self.processor.decode(answer_tokens(self.processor, new_tokens), skip_special_tokens=True)
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+        text = remove_citation_list(text)
         for part in messages[1]["content"]:
             if part["type"] == "image":
                 part["image"].close()
@@ -107,7 +125,8 @@ def read_selected(path):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--input", type=Path, required=True, help="select_evidence output (.json or .jsonl)")
-    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--model", default=MODEL, help="Hugging Face id or model folder")
+    parser.add_argument("--revision", default=REVISION, help="Hugging Face version to use (ignored for a folder)")
     parser.add_argument("--output", type=Path, required=True, help="New .jsonl file")
     parser.add_argument("--device", default="cuda:0", help="cuda:N, or auto to spread over all GPUs")
     args = parser.parse_args(argv)
@@ -115,7 +134,7 @@ def main(argv=None):
         parser.error("Output exists; choose a fresh path")
 
     questions = read_selected(args.input)
-    writer = AnswerWriter(args.model, args.device)
+    writer = AnswerWriter(hf_model(args.model, args.revision), args.device)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as out:
         for selected in questions:

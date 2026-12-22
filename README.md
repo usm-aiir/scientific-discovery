@@ -28,6 +28,7 @@ question ──► router ──► table search  ─┐
 | `text_retrieval/` | finds paragraphs | [text_retrieval/README.md](text_retrieval/README.md) |
 | `Orchestrator/` | keeps the relevant items | [Orchestrator/README.md](Orchestrator/README.md) |
 | `generation/` | writes the answer | [generation/README.md](generation/README.md) |
+| `shared/` | code several parts use: downloading the saved models |
 | `scrapers/`, `query_generator/`, `bin/` | older tools that collected the papers and wrote the first questions | [below](#data-collection-tools) |
 
 Each part only talks to its neighbours: the searches know nothing about routing or answers,
@@ -42,9 +43,38 @@ bash setup.sh                  # once: creates the table-retrieval environment
 conda activate table-retrieval
 ```
 
-All library versions are in `requirements.txt`. Models, indexes and data are not in git;
-each part's README says where they are. On the lab server they are already in place, and
-`router/settings.json` points to them.
+All library versions are in `requirements.txt`.
+
+Then tell Hugging Face where to keep downloaded models. Your home folder is too small, so use
+your netstore folder (add this line to your `~/.bashrc`):
+
+```bash
+export HF_HOME=/mnt/netstore1_home/<your user>/HF
+```
+
+## Get the models
+
+Models are not in git. On the lab server the live system already uses the copies in
+`/mnt/netstore1_home/aubin.mugisha/`, so you can skip this step. On another machine, download
+our fine-tuned models from the GitHub releases:
+
+```bash
+python -m router.assets download            # router model and routing data
+python -m table_retrieval.assets download   # table index, reranker and cell model
+python -m figure_retrieval.assets download  # fine-tuned figure model
+python -m text_retrieval.assets download    # fine-tuned paragraph model
+```
+
+The judge (Gemma-4-12B, 23 GB) and the answer model (Qwen3-VL-8B, 17 GB) are public models:
+they download from Hugging Face the first time you run the Orchestrator or the generator. If
+Hugging Face asks you to accept a model's licence, do it on the model's page and run `hf auth login` once.
+
+Two search files are too big for GitHub and stay on the lab server:
+
+| | Where |
+|---|---|
+| Figure index (25 GB) | `/mnt/netstore1_home/aubin.mugisha/figure_retrieval/colqwen_revised_v1_index_int8` |
+| Paragraph vectors (5 GB) | `/mnt/netstore1_home/aubin.mugisha/text_retrieval/embedding_cache/` (the folder named in `router/settings.json`) |
 
 ## Try it
 
@@ -58,8 +88,7 @@ Go all the way to an answer: search and keep the relevant items, then write the 
 
 ```bash
 python -m Orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" --output selected.json
-python -m generation.generate_answer --input selected.json --output answer.jsonl \
-    --model /mnt/netstore1_home/aubin.mugisha/HF/hub/models--Qwen--Qwen3-VL-8B-Instruct/snapshots/0c351dd01ed87e9c1b53cbc748cba10e6187ff3b
+python -m generation.generate_answer --input selected.json --output answer.jsonl
 ```
 
 The GPUs each part uses are set in `router/settings.json` and `Orchestrator/settings.json`;

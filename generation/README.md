@@ -16,9 +16,11 @@ One question, from search to answer:
 
 ```bash
 python -m Orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" --output selected.json
-python -m generation.generate_answer --input selected.json --output answer.jsonl \
-    --model /mnt/netstore1_home/aubin.mugisha/HF/hub/models--Qwen--Qwen3-VL-8B-Instruct/snapshots/0c351dd01ed87e9c1b53cbc748cba10e6187ff3b
+python -m generation.generate_answer --input selected.json --output answer.jsonl
 ```
+
+The first run downloads the answer model (Qwen3-VL-8B, 17 GB) from Hugging Face into `HF_HOME`
+(see the root README's Setup); later runs reuse it. `--model` takes another Hugging Face id or a model folder.
 
 For many questions, give the generator a `.jsonl` file instead, with one Orchestrator result
 per line (`select_evidence --input packages.jsonl --output selected.jsonl`). To make

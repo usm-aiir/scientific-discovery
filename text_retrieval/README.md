@@ -34,9 +34,20 @@ searcher.search("How does accuracy change with model size?", top_k=5)
 | `search.py` | the live search the router uses |
 | `full_ranking.py` | the whole experiment in one command |
 | `data.py`, `rank.py`, `train.py` | the data files, ranking and scores, fine-tuning |
+| `assets.py`, `release.json` | download the fine-tuned model |
 | `tests/` | `python -m pytest text_retrieval/tests` (CPU) |
 
 ## Common tasks
+
+**Get the fine-tuned model** on a new machine. It goes to `text_retrieval/model/paragraph_revised_v1`:
+
+```bash
+python -m text_retrieval.assets download
+```
+
+The saved paragraph vectors (5 GB) are too big for GitHub. On the lab server they are in
+`/mnt/netstore1_home/aubin.mugisha/text_retrieval/embedding_cache/`; elsewhere, ranking with
+`full_ranking.py` builds them for the model in about an hour.
 
 **Run the experiment**: rank with the pretrained model, fine-tune, rank again, and compare.
 The best model is saved in `best_sbert_model/`:

@@ -1,5 +1,6 @@
 {
-  "model_path": "/mnt/netstore1_home/aubin.mugisha/HF/hub/models--google--gemma-4-12B-it/snapshots/43c9d014b231474fa7212dbb48a762566c2b255d",
+  "model": "google/gemma-4-12B-it",
+  "revision": "43c9d014b231474fa7212dbb48a762566c2b255d",
   "device": "cuda:0",
   "keep_threshold": 2.7822136289746297e-06
 }

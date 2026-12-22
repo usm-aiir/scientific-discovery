@@ -1,6 +1,7 @@
-"""Download the saved table models (search index and cell model), or package them for a new release.
+"""Download the saved table models (search index, reranker and cell model), or package them for a new release.
 
-The files and their checksums are listed in release.json (GitHub release table-retrieval-v1).
+The index and cell model are listed in release.json (GitHub release table-retrieval-v1), the
+reranker in reranker_release.json (table-reranker-v1, added later and downloaded with shared/downloads.py).
 
     python -m table_retrieval.assets download
 """
@@ -16,10 +17,13 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import urlopen
 
+from shared.downloads import download_release, pack_release
 from table_retrieval.data import digest, load_json, write_json
 
 ROOT = Path(__file__).resolve().parent
 MANIFEST = ROOT / 'release.json'
+RERANKER_MANIFEST = ROOT / 'reranker_release.json'
+RERANKER_SOURCE = '/mnt/netstore1_home/aubin.mugisha/table_retrieval/reranker_revised_v1/epoch_1'
 REPOSITORY = 'usm-aiir/scientific-discovery'
 LIMIT = 2 * 1024**3
 DIRECTORIES = {'index': 'model/index', 'model': 'model/cell_model'}
@@ -313,15 +317,25 @@ def main(argv=None):
     package.add_argument('--training-record', type=Path, required=True)
     package.add_argument('--output', type=Path, required=True, help='New release folder')
     package.add_argument('--tag', default='table-retrieval-v1')
-    restore = commands.add_parser('download', help='Get the saved table index and cell model')
-    restore.add_argument('--only', choices=['index', 'model'])
+    reranker = commands.add_parser('prepare-reranker', help='Package the fine-tuned reranker for upload')
+    reranker.add_argument('--source', type=Path, default=RERANKER_SOURCE)
+    reranker.add_argument('--output', type=Path, required=True, help='New release folder')
+    reranker.add_argument('--tag', default='table-reranker-v1')
+    restore = commands.add_parser('download', help='Get the saved table index, reranker and cell model')
+    restore.add_argument('--only', choices=['index', 'model', 'reranker'])
     restore.add_argument('--destination', type=Path, default=ROOT)
     restore.add_argument('--from-dir', type=Path, help='Use already downloaded release files')
     args = parser.parse_args(argv)
     try:
         if args.command == 'prepare':
             return prepare(args.index, args.checkpoint, args.training_record, args.output, args.tag)
-        return download(load_json(MANIFEST), args.destination, source_dir=args.from_dir, only=args.only)
+        if args.command == 'prepare-reranker':
+            return pack_release({'reranker': (args.source, 'model/reranker', 'table-reranker')},
+                                args.output, REPOSITORY, args.tag)
+        if args.only != 'reranker':
+            download(load_json(MANIFEST), args.destination, source_dir=args.from_dir, only=args.only)
+        if args.only in (None, 'reranker'):
+            download_release(RERANKER_MANIFEST, args.destination, source_dir=args.from_dir)
     except (OSError, ValueError, tarfile.TarError) as error:
         parser.exit(1, f'{error}\n')
 

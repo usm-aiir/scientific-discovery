@@ -1,0 +1,50 @@
+{
+  "repository": "usm-aiir/scientific-discovery",
+  "tag": "figure-retrieval-v1",
+  "models": {
+    "adapter": {
+      "directory": "model/colqwen_revised_v1",
+      "files": {
+        "model/colqwen_revised_v1/adapter_config.json": {
+          "size_bytes": 1171,
+          "sha256": "c4588478c935311a4bf36ef63ed41b695b9e48258038307bc59e5240a55ca758"
+        },
+        "model/colqwen_revised_v1/adapter_model.safetensors": {
+          "size_bytes": 239819576,
+          "sha256": "8054f953dfceaa131c35fe81621c6773d9237007d23a6cea74321627c440d172"
+        },
+        "model/colqwen_revised_v1/additional_chat_templates/sentence_transformers.jinja": {
+          "size_bytes": 872,
+          "sha256": "6020cc87759df0a66d73c6b108d80b2898b3ae3fe0ff2b3ae86da9adf9c4c46b"
+        },
+        "model/colqwen_revised_v1/chat_template.jinja": {
+          "size_bytes": 1018,
+          "sha256": "aaf381d167b6ecc234debecac3bff63439af2a2477f82b99f63aa9bce1330eeb"
+        },
+        "model/colqwen_revised_v1/processor_config.json": {
+          "size_bytes": 1293,
+          "sha256": "e391be0645e823e61bc5b576c39463881120658556a0bc49b8168dd0492f5da4"
+        },
+        "model/colqwen_revised_v1/retrieval_config.json": {
+          "size_bytes": 103,
+          "sha256": "43608a75e9469f5d8ba101a43fbe3a4408408718c74cf183e47631d0a7ebcd51"
+        },
+        "model/colqwen_revised_v1/tokenizer.json": {
+          "size_bytes": 11422059,
+          "sha256": "f7f96da3a872b5e901575b2067c744ad336c3a3d77a21584d20024557b1bd7f0"
+        },
+        "model/colqwen_revised_v1/tokenizer_config.json": {
+          "size_bytes": 449,
+          "sha256": "301e884e416f563259c6988700b43dfb448851b840cfaecc3ec89a8100cefab4"
+        }
+      },
+      "parts": [
+        {
+          "filename": "figure-adapter.tar",
+          "size_bytes": 251258880,
+          "sha256": "7b099c27a3b6a208d57b64301ec4157c00777e8fc3c77ffb37779b94c66a3a92"
+        }
+      ]
+    }
+  }
+}

@@ -38,9 +38,20 @@ figure, so a panel counts as its whole figure everywhere.
 | `evaluate/` | scoring a model on Val or Test, and comparing models |
 | `prepare_labels.py` | run once: labels for the revised questions |
 | `paths.sh` | where the shell scripts read data and write results |
+| `assets.py`, `release.json` | download the fine-tuned model |
 | `tests/` | `python -m pytest figure_retrieval/tests` (CPU, a few seconds) |
 
 ## Common tasks
+
+**Get the fine-tuned model** on a new machine. It goes to `figure_retrieval/model/colqwen_revised_v1`;
+the base ColQwen2.5 model downloads from Hugging Face the first time it loads:
+
+```bash
+python -m figure_retrieval.assets download
+```
+
+The index (25 GB) is too big for GitHub. Use the lab server copy in the Try it example above,
+or build your own (below).
 
 **Train a new model.** This uses all visible GPUs and saves the best version as `best_adapter`:
 
