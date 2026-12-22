@@ -46,7 +46,7 @@ import pandas as pd
 # Root directory that the scrapers wrote into (contains tables/ and table_metadata_*.tsv)
 OUTPUT_DIR = Path("arxiv_data")
 
-OUTPUT_TSV  = Path("sampled_tables.tsv")
+OUTPUT_TSV = Path("sampled_tables.tsv")
 
 SAMPLE_SIZE = 200
 RANDOM_SEED = 42
@@ -85,6 +85,7 @@ log = logging.getLogger(__name__)
 # 1. Loading
 # ---------------------------------------------------------------------------
 
+
 def load_tables(output_dir: Path, year: str, month: str) -> pd.DataFrame:
     """
     Load the tables/<year>_<month>.jsonl file for the given month and
@@ -110,7 +111,9 @@ def load_tables(output_dir: Path, year: str, month: str) -> pd.DataFrame:
 
     # Derive paper_id from table_id.
     # table_id format: "<paper_id>_T<num>" or "<paper_id>_T<num><letter>"
-    tables_df["paper_id"] = tables_df["table_id"].str.extract(r"^(.+?)_T\d+", expand=False)
+    tables_df["paper_id"] = tables_df["table_id"].str.extract(
+        r"^(.+?)_T\d+", expand=False
+    )
 
     # Flatten the references list into a single string.
     def _join_refs(val) -> str:
@@ -152,10 +155,7 @@ def load_metadata(output_dir: Path, year: str, month: str) -> pd.DataFrame:
 
     # Normalise column names.
     metadata_df.columns = (
-        metadata_df.columns
-        .str.strip()
-        .str.lower()
-        .str.replace(" ", "_", regex=False)
+        metadata_df.columns.str.strip().str.lower().str.replace(" ", "_", regex=False)
     )
 
     # Rename url -> paper_url to match OUTPUT_COLUMNS.
@@ -185,6 +185,7 @@ def load_metadata(output_dir: Path, year: str, month: str) -> pd.DataFrame:
 # 2. Merging
 # ---------------------------------------------------------------------------
 
+
 def merge_dataframes(
     tables_df: pd.DataFrame,
     metadata_df: pd.DataFrame,
@@ -197,7 +198,14 @@ def merge_dataframes(
     """
     merged = tables_df.merge(metadata_df, on="paper_id", how="left")
 
-    for col in ["title", "abstract", "categories", "paper_url", "caption", "reference_text"]:
+    for col in [
+        "title",
+        "abstract",
+        "categories",
+        "paper_url",
+        "caption",
+        "reference_text",
+    ]:
         if col in merged.columns:
             merged[col] = merged[col].fillna("").astype(str).str.strip()
         else:
@@ -209,15 +217,14 @@ def merge_dataframes(
     # discard good data from months scraped before the category API fix.
     before = len(merged)
     merged = merged[
-        (merged["title"] != "") &
-        (merged["abstract"] != "") &
-        (merged["caption"] != "")
+        (merged["title"] != "") & (merged["abstract"] != "") & (merged["caption"] != "")
     ]
     dropped = before - len(merged)
     if dropped:
         log.info(
             "Dropped %d table rows with missing required fields (%d remain).",
-            dropped, len(merged),
+            dropped,
+            len(merged),
         )
 
     log.info("Merged DataFrame: %d rows, %d columns.", *merged.shape)
@@ -227,6 +234,7 @@ def merge_dataframes(
 # ---------------------------------------------------------------------------
 # 3. Category index
 # ---------------------------------------------------------------------------
+
 
 def build_category_index(merged_df: pd.DataFrame) -> Dict[str, List[str]]:
     """
@@ -256,7 +264,9 @@ def build_category_index(merged_df: pd.DataFrame) -> Dict[str, List[str]]:
     sizes = [len(v) for v in index.values()]
     log.info(
         "Category index: %d categories | pool sizes min=%d, max=%d, total_unique=%d.",
-        len(index), min(sizes), max(sizes),
+        len(index),
+        min(sizes),
+        max(sizes),
         len({tid for ids in index.values() for tid in ids}),
     )
     return index
@@ -265,6 +275,7 @@ def build_category_index(merged_df: pd.DataFrame) -> Dict[str, List[str]]:
 # ---------------------------------------------------------------------------
 # 4. Slot allocation (Hamilton / largest-remainder method)
 # ---------------------------------------------------------------------------
+
 
 def _allocate_slots(
     category_index: Dict[str, List[str]],
@@ -278,14 +289,14 @@ def _allocate_slots(
     total without systematic bias toward large or small categories. If there are
     more categories than slots, the largest buckets take priority.
     """
-    categories  = list(category_index.keys())
-    sizes       = [len(category_index[c]) for c in categories]
+    categories = list(category_index.keys())
+    sizes = [len(category_index[c]) for c in categories]
     grand_total = sum(sizes)
 
     if grand_total == 0:
         raise ValueError("Category index is empty -- nothing to sample.")
 
-    raw     = [total * s / grand_total for s in sizes]
+    raw = [total * s / grand_total for s in sizes]
     floored = [max(1, math.floor(r)) for r in raw]
 
     # Edge case: more categories than slots.
@@ -293,28 +304,33 @@ def _allocate_slots(
         log.warning(
             "More categories (%d) than sample slots (%d). "
             "Largest %d categories each get 1 slot; others get 0.",
-            len(categories), total, total,
+            len(categories),
+            total,
+            total,
         )
-        order   = sorted(range(len(categories)), key=lambda i: sizes[i], reverse=True)
+        order = sorted(range(len(categories)), key=lambda i: sizes[i], reverse=True)
         floored = [0] * len(categories)
         for i in order[:total]:
             floored[i] = 1
         return dict(zip(categories, floored))
 
     # Distribute remaining slots to categories with the largest fractional remainders.
-    remainder  = total - sum(floored)
+    remainder = total - sum(floored)
     remainders = [r - math.floor(r) for r in raw]
-    order      = sorted(range(len(categories)), key=lambda i: remainders[i], reverse=True)
+    order = sorted(range(len(categories)), key=lambda i: remainders[i], reverse=True)
     for i in order[:remainder]:
         floored[i] += 1
 
-    assert sum(floored) == total, "Allocation arithmetic error -- this should never happen."
+    assert sum(floored) == total, (
+        "Allocation arithmetic error -- this should never happen."
+    )
     return dict(zip(categories, floored))
 
 
 # ---------------------------------------------------------------------------
 # 5. Stratified sampling
 # ---------------------------------------------------------------------------
+
 
 def stratified_sample(
     category_index: Dict[str, List[str]],
@@ -338,15 +354,14 @@ def stratified_sample(
     """
     rng = random.Random(seed)
 
-    all_ids = list(dict.fromkeys(
-        tid for ids in category_index.values() for tid in ids
-    ))
+    all_ids = list(dict.fromkeys(tid for ids in category_index.values() for tid in ids))
 
     if len(all_ids) < sample_size:
         log.warning(
             "Total unique pool (%d tables) is smaller than the requested "
             "sample size (%d). Returning the entire pool.",
-            len(all_ids), sample_size,
+            len(all_ids),
+            sample_size,
         )
         rng.shuffle(all_ids)
         return all_ids
@@ -366,7 +381,10 @@ def stratified_sample(
     log.info(
         "Phase 1: drew from %d categories -> %d unique tables "
         "(target %d; %d cross-category duplicates removed).",
-        len(allocation), n_phase1, sample_size, max(0, sample_size - n_phase1),
+        len(allocation),
+        n_phase1,
+        sample_size,
+        max(0, sample_size - n_phase1),
     )
 
     # Phase 2: fill any gap.
@@ -376,7 +394,8 @@ def stratified_sample(
         gap = sample_size - len(selected)
         log.info(
             "Phase 2 gap-fill: adding %d tables from %d remaining in pool.",
-            gap, len(remaining),
+            gap,
+            len(remaining),
         )
         selected.update(remaining[:gap])
 
@@ -388,6 +407,7 @@ def stratified_sample(
 # ---------------------------------------------------------------------------
 # 6. Build output DataFrame
 # ---------------------------------------------------------------------------
+
 
 def build_output(
     merged_df: pd.DataFrame,
@@ -440,7 +460,9 @@ def build_output(
 
     for col in OUTPUT_COLUMNS:
         if col not in subset.columns:
-            log.warning("Column '%s' missing from merged data; filling with empty string.", col)
+            log.warning(
+                "Column '%s' missing from merged data; filling with empty string.", col
+            )
             subset[col] = ""
 
     return subset[OUTPUT_COLUMNS].reset_index(drop=True)
@@ -449,6 +471,7 @@ def build_output(
 # ---------------------------------------------------------------------------
 # 7. Write output
 # ---------------------------------------------------------------------------
+
 
 def write_output(output_df: pd.DataFrame, path: Path) -> None:
     """Write output_df as a UTF-8 TSV, creating parent directories as needed."""
@@ -461,13 +484,14 @@ def write_output(output_df: pd.DataFrame, path: Path) -> None:
 # 8. Main pipeline
 # ---------------------------------------------------------------------------
 
+
 def main(
     year: str,
     month: str,
     output_dir: Path = OUTPUT_DIR,
     output_path: Path = OUTPUT_TSV,
-    sample_size: int  = SAMPLE_SIZE,
-    seed: int         = RANDOM_SEED,
+    sample_size: int = SAMPLE_SIZE,
+    seed: int = RANDOM_SEED,
 ) -> pd.DataFrame:
     """
     End-to-end pipeline for a single year/month:
@@ -485,18 +509,24 @@ def main(
     """
     log.info(
         "=== table_sampler.py  %s/%s  output_dir=%s  seed=%d  target=%d tables ===",
-        year, month, output_dir, seed, sample_size,
+        year,
+        month,
+        output_dir,
+        seed,
+        sample_size,
     )
 
-    tables_df      = load_tables(output_dir, year, month)
-    metadata_df    = load_metadata(output_dir, year, month)
-    merged_df      = merge_dataframes(tables_df, metadata_df)
+    tables_df = load_tables(output_dir, year, month)
+    metadata_df = load_metadata(output_dir, year, month)
+    merged_df = merge_dataframes(tables_df, metadata_df)
     category_index = build_category_index(merged_df)
-    sampled_ids    = stratified_sample(category_index, sample_size, seed)
-    output_df      = build_output(merged_df, sampled_ids, category_index)
+    sampled_ids = stratified_sample(category_index, sample_size, seed)
+    output_df = build_output(merged_df, sampled_ids, category_index)
 
     write_output(output_df, output_path)
-    log.info("=== Done. %d unique tables written to %s. ===", len(output_df), output_path)
+    log.info(
+        "=== Done. %d unique tables written to %s. ===", len(output_df), output_path
+    )
     return output_df
 
 
@@ -504,20 +534,25 @@ def main(
 # Argument parsing
 # ---------------------------------------------------------------------------
 
+
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description="Draw a stratified random sample of 200 tables from scraper output.",
         epilog="Example:\n  python table_sampler.py 24 03 arxiv_data 2403_sampled_tables.tsv",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("year",  help="Two-digit year  (e.g. 24 for 2024)")
+    ap.add_argument("year", help="Two-digit year  (e.g. 24 for 2024)")
     ap.add_argument("month", help="Two-digit month (e.g. 03 for March)")
     ap.add_argument(
-        "output_dir", nargs="?", default=str(OUTPUT_DIR),
+        "output_dir",
+        nargs="?",
+        default=str(OUTPUT_DIR),
         help=f"Root directory of scraper output (default: {OUTPUT_DIR})",
     )
     ap.add_argument(
-        "output_tsv", nargs="?", default=None,
+        "output_tsv",
+        nargs="?",
+        default=None,
         help="Path for the output TSV (default: <year><month>_sampled_tables.tsv)",
     )
     return ap.parse_args()

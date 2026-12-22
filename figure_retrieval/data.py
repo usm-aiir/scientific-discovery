@@ -30,6 +30,7 @@ MAX_ASPECT_RATIO = 100
 # Images
 # ---------------------------------------------------------------------------
 
+
 def open_image(path, fallback_size=None):
     """
     Open an image as RGB, with transparent parts on white.
@@ -41,20 +42,30 @@ def open_image(path, fallback_size=None):
         img = Image.open(path)
         img.load()
         # convert("RGB") alone would turn transparent backgrounds black.
-        if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
+        if img.mode in ("RGBA", "LA", "PA") or (
+            img.mode == "P" and "transparency" in img.info
+        ):
             rgba = img.convert("RGBA")
-            img = Image.alpha_composite(Image.new("RGBA", rgba.size, (255, 255, 255, 255)), rgba)
+            img = Image.alpha_composite(
+                Image.new("RGBA", rgba.size, (255, 255, 255, 255)), rgba
+            )
         img = img.convert("RGB")
         w, h = img.size
         if max(w, h) / max(1, min(w, h)) > MAX_ASPECT_RATIO:
             short = math.ceil(max(w, h) / MAX_ASPECT_RATIO)
-            canvas = Image.new("RGB", (max(w, short), max(h, short)), color=(255, 255, 255))
+            canvas = Image.new(
+                "RGB", (max(w, short), max(h, short)), color=(255, 255, 255)
+            )
             canvas.paste(img, ((canvas.width - w) // 2, (canvas.height - h) // 2))
             img = canvas
         return img
     except Exception as e:  # noqa: BLE001
         print(f"[WARN] Failed to load image {path}: {e}")
-        return Image.new("RGB", fallback_size, color=(255, 255, 255)) if fallback_size else None
+        return (
+            Image.new("RGB", fallback_size, color=(255, 255, 255))
+            if fallback_size
+            else None
+        )
 
 
 def corpus_images(image_dirs):
@@ -70,7 +81,11 @@ def corpus_images(image_dirs):
     for folder in map(Path, image_dirs):
         if not folder.is_dir():
             raise FileNotFoundError(f"Image directory not found: {folder}")
-        found = [p for p in sorted(folder.rglob("*")) if p.suffix.lower() in IMAGE_EXTS and p.is_file()]
+        found = [
+            p
+            for p in sorted(folder.rglob("*"))
+            if p.suffix.lower() in IMAGE_EXTS and p.is_file()
+        ]
         print(f"  {len(found)} images under {folder}")
         for path in found:
             if path.stem in seen:
@@ -86,6 +101,7 @@ def corpus_images(image_dirs):
 # ---------------------------------------------------------------------------
 # Figure ids
 # ---------------------------------------------------------------------------
+
 
 def parent_figure_id(doc_id):
     """'2503.02179_14_b' -> '2503.02179_14'. A whole-figure id is returned unchanged."""
@@ -126,20 +142,27 @@ def check_coverage(qrels, corpus_ids, label="labels", require_all=False):
     relevant = {d for docs in qrels.values() for d, grade in docs.items() if grade > 0}
     missing = sorted(relevant - corpus)
     found = len(relevant) - len(missing)
-    print(f"[COVERAGE] {label}: {found}/{len(relevant)} relevant figures "
-          f"({100.0 * found / max(1, len(relevant)):.1f}%) are in the corpus (whole figure or a panel).")
+    print(
+        f"[COVERAGE] {label}: {found}/{len(relevant)} relevant figures "
+        f"({100.0 * found / max(1, len(relevant)):.1f}%) are in the corpus (whole figure or a panel)."
+    )
     if missing:
-        print(f"  [WARN] {len(missing)} relevant figures can never be found, e.g. {missing[:5]}")
+        print(
+            f"  [WARN] {len(missing)} relevant figures can never be found, e.g. {missing[:5]}"
+        )
         print(f"  Example corpus ids: {sorted(corpus)[:5]}")
         if require_all:
-            raise SystemExit(f"[ERROR] {label}: {len(missing)} relevant figures are not in the corpus. "
-                             "Fix the image folders or the labels.")
+            raise SystemExit(
+                f"[ERROR] {label}: {len(missing)} relevant figures are not in the corpus. "
+                "Fix the image folders or the labels."
+            )
     return found, len(relevant)
 
 
 # ---------------------------------------------------------------------------
 # Questions, labels and run files
 # ---------------------------------------------------------------------------
+
 
 def load_queries(json_path):
     """Questions file (a list of {"query_id", "query"}) -> {query_id: question}, in file order."""
@@ -185,7 +208,10 @@ def load_trec_run(path):
             parts = line.split()
             if len(parts) >= 5:
                 scored.setdefault(parts[0], []).append((float(parts[4]), parts[2]))
-    return {qid: {d: s for s, d in collapse_to_figures(items)} for qid, items in scored.items()}
+    return {
+        qid: {d: s for s, d in collapse_to_figures(items)}
+        for qid, items in scored.items()
+    }
 
 
 def write_trec_lines(f, qid, ranked, run_tag):

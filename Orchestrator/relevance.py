@@ -19,7 +19,7 @@ PROMPT = (
     "comparison). An item on the same broad topic that does not help answer this specific "
     "question is not relevant. Answer with one word: yes or no."
 )
-MAX_ITEM_CHARS = 8000   # about 1% of tables are longer and get cut
+MAX_ITEM_CHARS = 8000  # about 1% of tables are longer and get cut
 MAX_IMAGE_SIDE = 1024
 YES, NO = ("yes", "Yes", "YES"), ("no", "No", "NO")
 
@@ -42,11 +42,13 @@ def render_item(item, table_columns=False):
             lines.append("Table rows (cells separated by |):")
             lines += [" | ".join(str(cell) for cell in row) for row in rows]
         else:
+
             def cells(row):
                 return " | ".join(str(cell).replace("|", "/") for cell in row)
+
             if content.get("columns"):
                 lines.append(f"Columns: {cells(content['columns'])}")
-                rows = rows[content.get("header_rows", 0):]
+                rows = rows[content.get("header_rows", 0) :]
             lines.append("Table rows (cells separated by |):")
             lines += [cells(row) for row in rows]
     elif item["modality"] == "figure":
@@ -63,7 +65,11 @@ def render_item(item, table_columns=False):
     else:
         raise ValueError(f"Unknown modality: {item['modality']}")
     text = "\n".join(lines)
-    return (text[:MAX_ITEM_CHARS] + "\n[... cut]", True) if len(text) > MAX_ITEM_CHARS else (text, False)
+    return (
+        (text[:MAX_ITEM_CHARS] + "\n[... cut]", True)
+        if len(text) > MAX_ITEM_CHARS
+        else (text, False)
+    )
 
 
 def load_figure(path):
@@ -79,8 +85,12 @@ def load_figure(path):
     # so pad very thin images with white.
     width, height = image.size
     if max(width, height) > 100 * min(width, height):
-        padded = Image.new("RGB", (max(width, height // 100), max(height, width // 100)), "white")
-        padded.paste(image, ((padded.width - width) // 2, (padded.height - height) // 2))
+        padded = Image.new(
+            "RGB", (max(width, height // 100), max(height, width // 100)), "white"
+        )
+        padded.paste(
+            image, ((padded.width - width) // 2, (padded.height - height) // 2)
+        )
         image.close()
         image = padded
     return image
@@ -96,9 +106,15 @@ class RelevanceJudge:
         self.model_path, self.device = str(model_path), device
         self.processor = AutoProcessor.from_pretrained(model_path)
         self.model = AutoModelForImageTextToText.from_pretrained(
-            model_path, dtype=torch.bfloat16, device_map={"": device}, attn_implementation="sdpa").eval()
+            model_path,
+            dtype=torch.bfloat16,
+            device_map={"": device},
+            attn_implementation="sdpa",
+        ).eval()
         tokenizer = self.processor.tokenizer
-        self.yes_ids, self.no_ids = (self._single_tokens(tokenizer, words) for words in (YES, NO))
+        self.yes_ids, self.no_ids = (
+            self._single_tokens(tokenizer, words) for words in (YES, NO)
+        )
         if not self.yes_ids or not self.no_ids:
             raise ValueError("The tokenizer has no single-token yes/no")
 
@@ -121,20 +137,34 @@ class RelevanceJudge:
             image = load_figure(item["content"]["image_path"])
             info["image_size"] = list(image.size)
             content.append({"type": "image", "image": image})
-        content.append({"type": "text", "text": f"Question: {question}\n\nRetrieved item:\n{text}\n\n"
-                                                 "Is this item relevant to the question? Answer yes or no."})
-        return [{"role": "system", "content": [{"type": "text", "text": PROMPT}]},
-                {"role": "user", "content": content}], info
+        content.append(
+            {
+                "type": "text",
+                "text": f"Question: {question}\n\nRetrieved item:\n{text}\n\n"
+                "Is this item relevant to the question? Answer yes or no.",
+            }
+        )
+        return [
+            {"role": "system", "content": [{"type": "text", "text": PROMPT}]},
+            {"role": "user", "content": content},
+        ], info
 
     def score(self, question, item):
         """Probability that the item is relevant (p_yes), with input details."""
         import torch
 
         messages, info = self.messages(question, item)
-        options = {"enable_thinking": False} if "gemma" in self.model_path.lower() else {}
+        options = (
+            {"enable_thinking": False} if "gemma" in self.model_path.lower() else {}
+        )
         inputs = self.processor.apply_chat_template(
-            messages, tokenize=True, return_dict=True, return_tensors="pt",
-            add_generation_prompt=True, **options).to(self.device)
+            messages,
+            tokenize=True,
+            return_dict=True,
+            return_tensors="pt",
+            add_generation_prompt=True,
+            **options,
+        ).to(self.device)
         if item["modality"] == "figure" and "pixel_values" not in inputs:
             raise ValueError("The processor dropped the figure image")
         with torch.inference_mode():
@@ -142,8 +172,13 @@ class RelevanceJudge:
         log_probs = torch.log_softmax(logits, dim=-1)
         yes = torch.logsumexp(log_probs[self.yes_ids], 0).item()
         no = torch.logsumexp(log_probs[self.no_ids], 0).item()
-        info.update(p_yes=1 / (1 + math.exp(no - yes)), yes_no_mass=math.exp(yes) + math.exp(no),
-                    input_tokens=int(inputs["input_ids"].shape[1]))
-        for image in (part["image"] for part in messages[1]["content"] if part["type"] == "image"):
+        info.update(
+            p_yes=1 / (1 + math.exp(no - yes)),
+            yes_no_mass=math.exp(yes) + math.exp(no),
+            input_tokens=int(inputs["input_ids"].shape[1]),
+        )
+        for image in (
+            part["image"] for part in messages[1]["content"] if part["type"] == "image"
+        ):
             image.close()
         return info

@@ -1,4 +1,5 @@
 """Ids, labels and run files: panels are scored as their whole figure."""
+
 import sys
 from pathlib import Path
 
@@ -7,26 +8,37 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from figure_retrieval.data import (  # noqa: E402
-    check_coverage, collapse_to_figures, corpus_images, load_qrels, load_trec_run, open_image, parent_figure_id,
+    check_coverage,
+    collapse_to_figures,
+    corpus_images,
+    load_qrels,
+    load_trec_run,
+    open_image,
+    parent_figure_id,
     write_trec_lines,
 )
 from figure_retrieval.metrics import evaluate_run  # noqa: E402
 
 
-@pytest.mark.parametrize("doc_id,parent", [
-    ("2503.02179_14", "2503.02179_14"),
-    ("2503.02179_14_b", "2503.02179_14"),
-    ("2503.00587_4_aa", "2503.00587_4"),
-    ("2503.00587_4_a1", "2503.00587_4"),
-])
+@pytest.mark.parametrize(
+    "doc_id,parent",
+    [
+        ("2503.02179_14", "2503.02179_14"),
+        ("2503.02179_14_b", "2503.02179_14"),
+        ("2503.00587_4_aa", "2503.00587_4"),
+        ("2503.00587_4_a1", "2503.00587_4"),
+    ],
+)
 def test_parent_figure_id(doc_id, parent):
     assert parent_figure_id(doc_id) == parent
 
 
 def test_collapse_keeps_best_rank_and_score():
     assert collapse_to_figures(["p_1_b", "p_2", "p_1_a", "p_1"]) == ["p_1", "p_2"]
-    assert dict((d, s) for s, d in collapse_to_figures([(0.2, "p_1_a"), (0.9, "p_1_b"), (0.5, "p_2")])) \
-        == {"p_1": 0.9, "p_2": 0.5}
+    assert dict(
+        (d, s)
+        for s, d in collapse_to_figures([(0.2, "p_1_a"), (0.9, "p_1_b"), (0.5, "p_2")])
+    ) == {"p_1": 0.9, "p_2": 0.5}
 
 
 def test_panel_hit_counts_for_whole_figure_label():
@@ -67,7 +79,12 @@ def test_load_qrels_three_and_four_columns(tmp_path):
 
 
 def test_corpus_images_keeps_first_of_repeated_ids(tmp_path):
-    for folder, name in (("a", "p_1.png"), ("a", "p_2.jpg"), ("b", "p_1.png"), ("b", "notes.txt")):
+    for folder, name in (
+        ("a", "p_1.png"),
+        ("a", "p_2.jpg"),
+        ("b", "p_1.png"),
+        ("b", "notes.txt"),
+    ):
         (tmp_path / folder).mkdir(exist_ok=True)
         (tmp_path / folder / name).write_bytes(b"")
     items = corpus_images([tmp_path / "a", tmp_path / "b"])

@@ -3,6 +3,7 @@
 score_run scores a saved run file against a labels file; table_scores_per_question scores the
 tables saved by run_batch. A table is either relevant or not (grades are not used).
 """
+
 from collections import defaultdict
 import math
 from pathlib import Path
@@ -11,6 +12,7 @@ from table_retrieval.data import check_id, normalize_table_id
 
 
 # ---------------------------------------------------------------- tables, from TREC run files
+
 
 def load_qrels(path, min_grade=1):
     """Load the table IDs labeled as relevant to each question."""
@@ -44,12 +46,17 @@ def load_rankings(path, query_ids):
 
         # Reject unknown questions, invalid ranks, and invalid scores.
         # Q0 is the required placeholder in this results format.
-        if qid not in allowed or placeholder != 'Q0' or rank < 1 or not math.isfinite(score):
-            raise ValueError(f'Invalid TREC line: {line}')
+        if (
+            qid not in allowed
+            or placeholder != "Q0"
+            or rank < 1
+            or not math.isfinite(score)
+        ):
+            raise ValueError(f"Invalid TREC line: {line}")
 
         # A table must not appear twice for the same question.
         if (qid, uid) in seen:
-            raise ValueError(f'Duplicate query/table pair: {qid}, {uid}')
+            raise ValueError(f"Duplicate query/table pair: {qid}, {uid}")
         seen.add((qid, uid))
         runs[qid].append((rank, score, uid))
 
@@ -58,11 +65,11 @@ def load_rankings(path, query_ids):
 
         # Ranks must start at 1 and continue without gaps or repeated positions.
         if [rank for rank, _, _ in hits] != list(range(1, len(hits) + 1)):
-            raise ValueError(f'Non-consecutive ranks for query {qid}')
+            raise ValueError(f"Non-consecutive ranks for query {qid}")
 
         # Scores must stay the same or decrease as rank positions increase.
         if any(first[1] < second[1] for first, second in zip(hits, hits[1:])):
-            raise ValueError(f'Scores increase with rank for query {qid}')
+            raise ValueError(f"Scores increase with rank for query {qid}")
     return runs
 
 
@@ -80,10 +87,10 @@ def score_run(run_path, qrels_path, query_ids, k=10, min_grade=1):
     MRR uses the full saved ranking; precision, recall, and nDCG use the first k.
     """
     if k < 1:
-        raise ValueError('k must be positive.')
+        raise ValueError("k must be positive.")
     query_ids = [str(qid) for qid in query_ids]
     if len(set(query_ids)) != len(query_ids):
-        raise ValueError('Duplicate query IDs.')
+        raise ValueError("Duplicate query IDs.")
 
     relevant = load_qrels(qrels_path, min_grade)
     runs = load_rankings(run_path, query_ids)
@@ -118,32 +125,44 @@ def score_run(run_path, qrels_path, query_ids, k=10, min_grade=1):
 
         # nDCG compares the actual ranking score with the best possible score.
         ndcgs.append(dcg / ideal)
-        reciprocal_ranks.append(next((1 / rank for rank, _, uid in runs[qid] if uid in gold), 0.0))
+        reciprocal_ranks.append(
+            next((1 / rank for rank, _, uid in runs[qid] if uid in gold), 0.0)
+        )
 
     # Average each metric across evaluated questions.
     return {
-        f'precision@{k}': mean(precisions),
-        f'recall@{k}': mean(recalls),
-        f'ndcg@{k}': mean(ndcgs),
-        'mrr': mean(reciprocal_ranks),
-        'evaluated_queries': len(recalls),
-        'min_relevance_grade': min_grade,
-        'queries_without_positive_judgments': unjudged,
+        f"precision@{k}": mean(precisions),
+        f"recall@{k}": mean(recalls),
+        f"ndcg@{k}": mean(ndcgs),
+        "mrr": mean(reciprocal_ranks),
+        "evaluated_queries": len(recalls),
+        "min_relevance_grade": min_grade,
+        "queries_without_positive_judgments": unjudged,
     }
 
 
 # ---------------------------------------------------------------- tables, from saved records
 
+
 def table_scores_per_question(records, cutoff=5):
     """Table precision, recall and binary nDCG averaged over questions (scores run_batch folders)."""
     precision = recall = ndcg = 0.0
     for record in records:
-        gold = set(record['gold'])
-        tables = record['candidate_table_ids']
+        gold = set(record["gold"])
+        tables = record["candidate_table_ids"]
         precision += len(set(tables) & gold) / cutoff
         recall += len(set(tables) & gold) / len(gold)
-        dcg = sum(1 / math.log2(rank + 1) for rank, table in enumerate(tables, 1) if table in gold)
-        ndcg += dcg / sum(1 / math.log2(rank + 1) for rank in range(1, min(cutoff, len(gold)) + 1))
+        dcg = sum(
+            1 / math.log2(rank + 1)
+            for rank, table in enumerate(tables, 1)
+            if table in gold
+        )
+        ndcg += dcg / sum(
+            1 / math.log2(rank + 1) for rank in range(1, min(cutoff, len(gold)) + 1)
+        )
     count = len(records)
-    return {f'precision@{cutoff}': precision / count, f'recall@{cutoff}': recall / count,
-            f'ndcg@{cutoff}': ndcg / count}
+    return {
+        f"precision@{cutoff}": precision / count,
+        f"recall@{cutoff}": recall / count,
+        f"ndcg@{cutoff}": ndcg / count,
+    }

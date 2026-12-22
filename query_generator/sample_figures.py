@@ -72,21 +72,24 @@ TEXT_COLUMNS = ["Caption", "Reference in Text", "Paper Title", "Paper Abstract"]
 # Argument parsing
 # ---------------------------------------------------------------------------
 
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Sample figures across arXiv categories for query generation.",
         epilog="Example: python sample_figures.py 24 10",
     )
-    parser.add_argument("year",  help="Two-digit year  (e.g. 24 for 2024)")
+    parser.add_argument("year", help="Two-digit year  (e.g. 24 for 2024)")
     parser.add_argument("month", help="Two-digit month (e.g. 10 for October)")
     parser.add_argument(
-        "--data_dir", default="arxiv_data",
+        "--data_dir",
+        default="arxiv_data",
         help="Root directory of scraper output (default: arxiv_data)",
     )
     args, _ = parser.parse_known_args()
     default_output = f"{args.year}{args.month}_sampled_figures.tsv"
     parser.add_argument(
-        "--output_tsv", default=default_output,
+        "--output_tsv",
+        default=default_output,
         help="Output file path (default: <year><month>_sampled_figures.tsv)",
     )
     return parser.parse_args()
@@ -96,37 +99,29 @@ def parse_args() -> argparse.Namespace:
 # Data loading
 # ---------------------------------------------------------------------------
 
+
 def load_data(data_dir: str, year: str, month: str) -> pd.DataFrame:
     """
     Load captions, references, and metadata for the given year/month,
     merge them into a single DataFrame, and return it.
     """
-    captions = pd.read_csv(
-        f"{data_dir}/captions/{year}_{month}.tsv", sep="\t"
-    )
-    references = pd.read_csv(
-        f"{data_dir}/references/ref_{year}_{month}.tsv", sep="\t"
-    )
-    metadata = pd.read_csv(
-        f"{data_dir}/figure_metadata_{year}_{month}.tsv", sep="\t"
-    )
+    captions = pd.read_csv(f"{data_dir}/captions/{year}_{month}.tsv", sep="\t")
+    references = pd.read_csv(f"{data_dir}/references/ref_{year}_{month}.tsv", sep="\t")
+    metadata = pd.read_csv(f"{data_dir}/figure_metadata_{year}_{month}.tsv", sep="\t")
 
     # One metadata row per paper
     metadata = metadata.drop_duplicates(subset="paper_id")
 
     # Collapse multiple reference paragraphs for the same figure into one string
     references_grouped = (
-        references
-        .groupby(["paper_id", "figure_id"])["reference_text"]
+        references.groupby(["paper_id", "figure_id"])["reference_text"]
         .apply(lambda x: " | ".join(x.dropna().unique()))
         .reset_index()
     )
 
-    merged = (
-        captions
-        .merge(references_grouped, on=["paper_id", "figure_id"], how="left")
-        .merge(metadata, on="paper_id", how="left")
-    )
+    merged = captions.merge(
+        references_grouped, on=["paper_id", "figure_id"], how="left"
+    ).merge(metadata, on="paper_id", how="left")
 
     before = len(merged)
 
@@ -150,12 +145,15 @@ def load_data(data_dir: str, year: str, month: str) -> pd.DataFrame:
     if dropped:
         log.info(
             "Dropped %d figure rows with missing required fields (%d remain across %d papers).",
-            dropped, len(merged), merged["paper_id"].nunique(),
+            dropped,
+            len(merged),
+            merged["paper_id"].nunique(),
         )
     else:
         log.info(
             "Loaded %d figure rows across %d papers (no rows dropped).",
-            len(merged), merged["paper_id"].nunique(),
+            len(merged),
+            merged["paper_id"].nunique(),
         )
     return merged
 
@@ -163,6 +161,7 @@ def load_data(data_dir: str, year: str, month: str) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Sampling
 # ---------------------------------------------------------------------------
+
 
 def _first_category(categories_str) -> str:
     """Return the first category from a semicolon-separated categories string."""
@@ -174,27 +173,29 @@ def _first_category(categories_str) -> str:
 def _figure_dict(row: pd.Series, sampling_category: str = "") -> dict:
     """Build a figure record dict from a DataFrame row."""
     paper_url = row["url"]
-    html_id   = str(row.get("html_id", "") or "").strip()
+    html_id = str(row.get("html_id", "") or "").strip()
     figure_url = f"{paper_url}#{html_id}" if html_id else paper_url
 
     # Use caption if non-empty; fall back to sub_caption.
     # Must check pd.isna() first — NaN is truthy in Python, so "nan or x" returns nan.
     cap = row.get("caption", "")
     sub = row.get("sub_caption", "")
-    caption = str(cap).strip() if not pd.isna(cap) and str(cap).strip() else (
-        str(sub).strip() if not pd.isna(sub) else ""
+    caption = (
+        str(cap).strip()
+        if not pd.isna(cap) and str(cap).strip()
+        else (str(sub).strip() if not pd.isna(sub) else "")
     )
 
     return {
-        "paper_id":          row["paper_id"],
-        "figure_id":         row["figure_id"],
-        "paper_url":         paper_url,
-        "figure_url":        figure_url,
-        "caption":           caption,
-        "reference_text":    row.get("reference_text", ""),
-        "title":             row["title"],
-        "abstract":          row["abstract"],
-        "all_categories":    row["categories"],
+        "paper_id": row["paper_id"],
+        "figure_id": row["figure_id"],
+        "paper_url": paper_url,
+        "figure_url": figure_url,
+        "caption": caption,
+        "reference_text": row.get("reference_text", ""),
+        "title": row["title"],
+        "abstract": row["abstract"],
+        "all_categories": row["categories"],
         "sampling_category": sampling_category,
     }
 
@@ -247,7 +248,9 @@ def sample_figures(merged: pd.DataFrame) -> list[dict]:
             for _, row in merged.iterrows()
             if (row["paper_id"], row["figure_id"]) not in seen
         ]
-        log.info("Filling %d remaining slots from %d candidates.", needed, len(remaining))
+        log.info(
+            "Filling %d remaining slots from %d candidates.", needed, len(remaining)
+        )
         extra = _rng.sample(remaining, min(needed, len(remaining)))
         unique.extend(extra)
 
@@ -263,6 +266,7 @@ def sample_figures(merged: pd.DataFrame) -> list[dict]:
 # Output
 # ---------------------------------------------------------------------------
 
+
 def build_output_df(figures: list[dict]) -> pd.DataFrame:
     """
     Convert the list of figure dicts to a clean DataFrame with the expected
@@ -270,18 +274,21 @@ def build_output_df(figures: list[dict]) -> pd.DataFrame:
     """
     df = pd.DataFrame(figures)
 
-    df.rename(columns={
-        "paper_id":          "Paper ID",
-        "figure_id":         "Figure ID",
-        "all_categories":    "Categories",
-        "sampling_category": "Sampling Category",
-        "paper_url":         "Paper URL",
-        "figure_url":        "Figure URL",
-        "caption":           "Caption",
-        "reference_text":    "Reference in Text",
-        "title":             "Paper Title",
-        "abstract":          "Paper Abstract",
-    }, inplace=True)
+    df.rename(
+        columns={
+            "paper_id": "Paper ID",
+            "figure_id": "Figure ID",
+            "all_categories": "Categories",
+            "sampling_category": "Sampling Category",
+            "paper_url": "Paper URL",
+            "figure_url": "Figure URL",
+            "caption": "Caption",
+            "reference_text": "Reference in Text",
+            "title": "Paper Title",
+            "abstract": "Paper Abstract",
+        },
+        inplace=True,
+    )
 
     # Add empty query columns for later annotation
     df["Query 1"] = ""
@@ -305,12 +312,13 @@ def build_output_df(figures: list[dict]) -> pd.DataFrame:
 # Main
 # ---------------------------------------------------------------------------
 
+
 def main() -> None:
     args = parse_args()
 
-    merged  = load_data(args.data_dir, args.year, args.month)
+    merged = load_data(args.data_dir, args.year, args.month)
     figures = sample_figures(merged)
-    df      = build_output_df(figures)
+    df = build_output_df(figures)
 
     df.to_csv(args.output_tsv, sep="\t", index=False)
     log.info("Saved %d figures to %s.", len(df), args.output_tsv)

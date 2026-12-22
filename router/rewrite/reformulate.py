@@ -48,38 +48,87 @@ Return only JSON: {"query": "..."}"""
 
 # (question, answer) pairs written from Train questions (M_309, M_1334, M_99, T_* style).
 DECOMPOSE_EXAMPLES = [
-    ("How does REGEN perform qualitatively compared with other video embedders in ghosting artifacts, "
-     "and how does it compare with MAGVIT-v2 at high temporal compression on MCL-JCV and DAVIS 2019?",
-     {"subqueries": [
-         {"source": "figure", "query": "How does REGEN perform qualitatively compared with other video "
-                                       "embedders in ghosting artifacts?"},
-         {"source": "table", "query": "How does REGEN compare with MAGVIT-v2 at high temporal compression "
-                                      "on MCL-JCV and DAVIS 2019?"}]}),
-    ("How did the number of operating US air carriers change between April 2019 and April 2023, and how "
-     "is cooperation between carriers like Spirit and Southwest characterized in real itinerary data?",
-     {"subqueries": [
-         {"source": "table", "query": "How did the number of operating US air carriers change between "
-                                      "April 2019 and April 2023?"},
-         {"source": "text", "query": "How is cooperation between carriers like Spirit and Southwest "
-                                     "characterized in real itinerary data?"}]}),
-    ("How does the posterior of the effective neutrino interaction strength log10(G_eff) behave with "
-     "EFTofBOSS data, and why do best-fit values differ from other analyses?",
-     {"subqueries": [
-         {"source": "figure", "query": "How does the posterior of the effective neutrino interaction "
-                                       "strength log10(G_eff) behave with EFTofBOSS data?"},
-         {"source": "text", "query": "Why do the best-fit values of the effective neutrino interaction "
-                                     "strength log10(G_eff) with EFTofBOSS data differ from other analyses?"}]}),
-    ("Which optimizer and learning rate were used to train the ViT-B/16 model on ImageNet-1k?",
-     {"subqueries": [
-         {"source": "table", "query": "Which optimizer and learning rate were used to train the ViT-B/16 "
-                                      "model on ImageNet-1k?"}]}),
+    (
+        "How does REGEN perform qualitatively compared with other video embedders in ghosting artifacts, "
+        "and how does it compare with MAGVIT-v2 at high temporal compression on MCL-JCV and DAVIS 2019?",
+        {
+            "subqueries": [
+                {
+                    "source": "figure",
+                    "query": "How does REGEN perform qualitatively compared with other video "
+                    "embedders in ghosting artifacts?",
+                },
+                {
+                    "source": "table",
+                    "query": "How does REGEN compare with MAGVIT-v2 at high temporal compression "
+                    "on MCL-JCV and DAVIS 2019?",
+                },
+            ]
+        },
+    ),
+    (
+        "How did the number of operating US air carriers change between April 2019 and April 2023, and how "
+        "is cooperation between carriers like Spirit and Southwest characterized in real itinerary data?",
+        {
+            "subqueries": [
+                {
+                    "source": "table",
+                    "query": "How did the number of operating US air carriers change between "
+                    "April 2019 and April 2023?",
+                },
+                {
+                    "source": "text",
+                    "query": "How is cooperation between carriers like Spirit and Southwest "
+                    "characterized in real itinerary data?",
+                },
+            ]
+        },
+    ),
+    (
+        "How does the posterior of the effective neutrino interaction strength log10(G_eff) behave with "
+        "EFTofBOSS data, and why do best-fit values differ from other analyses?",
+        {
+            "subqueries": [
+                {
+                    "source": "figure",
+                    "query": "How does the posterior of the effective neutrino interaction "
+                    "strength log10(G_eff) behave with EFTofBOSS data?",
+                },
+                {
+                    "source": "text",
+                    "query": "Why do the best-fit values of the effective neutrino interaction "
+                    "strength log10(G_eff) with EFTofBOSS data differ from other analyses?",
+                },
+            ]
+        },
+    ),
+    (
+        "Which optimizer and learning rate were used to train the ViT-B/16 model on ImageNet-1k?",
+        {
+            "subqueries": [
+                {
+                    "source": "table",
+                    "query": "Which optimizer and learning rate were used to train the ViT-B/16 "
+                    "model on ImageNet-1k?",
+                }
+            ]
+        },
+    ),
 ]
 REWRITE_EXAMPLES = [
-    ("So basically, I was wondering how REGEN compares with MAGVIT-v2 at high temporal compression on "
-     "MCL-JCV and DAVIS 2019?",
-     {"query": "How does REGEN compare with MAGVIT-v2 at high temporal compression on MCL-JCV and DAVIS 2019?"}),
-    ("Which optimizer and learning rate were used to train the ViT-B/16 model on ImageNet-1k?",
-     {"query": "Which optimizer and learning rate were used to train the ViT-B/16 model on ImageNet-1k?"}),
+    (
+        "So basically, I was wondering how REGEN compares with MAGVIT-v2 at high temporal compression on "
+        "MCL-JCV and DAVIS 2019?",
+        {
+            "query": "How does REGEN compare with MAGVIT-v2 at high temporal compression on MCL-JCV and DAVIS 2019?"
+        },
+    ),
+    (
+        "Which optimizer and learning rate were used to train the ViT-B/16 model on ImageNet-1k?",
+        {
+            "query": "Which optimizer and learning rate were used to train the ViT-B/16 model on ImageNet-1k?"
+        },
+    ),
 ]
 
 NUMBER = r"(?<![\w.])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?%?"
@@ -97,13 +146,18 @@ def numbers(text):
 
 def is_identifier(token):
     """A digit, an underscore, a capital after the first character, or all capitals: a name or symbol."""
-    return (any(c.isdigit() or c == "_" for c in token) or any(c.isupper() for c in token[1:])
-            or (len(token) > 1 and token.isupper()))
+    return (
+        any(c.isdigit() or c == "_" for c in token)
+        or any(c.isupper() for c in token[1:])
+        or (len(token) > 1 and token.isupper())
+    )
 
 
 def protected_terms(question):
     """Names, symbols, numbers, quoted phrases and negations a reformulation must keep."""
-    terms = {t for t in re.findall(TOKEN, question) if is_identifier(t)} | numbers(question)
+    terms = {t for t in re.findall(TOKEN, question) if is_identifier(t)} | numbers(
+        question
+    )
     terms |= set(re.findall(r'"([^"\n]+)"', question))
     terms |= {t.lower() for t in re.findall(NEGATION, question, flags=re.IGNORECASE)}
     return sorted(terms)
@@ -123,13 +177,25 @@ def contains(text, term):
 
 def messages(mode, question):
     """The chat for one question: instructions, few-shot turns, then the question."""
-    prompt, examples = {"rewrite": (REWRITE_PROMPT, REWRITE_EXAMPLES),
-                        "decompose": (DECOMPOSE_PROMPT, DECOMPOSE_EXAMPLES)}[mode]
+    prompt, examples = {
+        "rewrite": (REWRITE_PROMPT, REWRITE_EXAMPLES),
+        "decompose": (DECOMPOSE_PROMPT, DECOMPOSE_EXAMPLES),
+    }[mode]
     chat = [{"role": "system", "content": prompt}]
     for q, a in examples:
-        chat += [{"role": "user", "content": json.dumps({"question": q}, ensure_ascii=False)},
-                 {"role": "assistant", "content": json.dumps(a, ensure_ascii=False)}]
-    chat.append({"role": "user", "content": json.dumps({"question": question}, ensure_ascii=False)})
+        chat += [
+            {
+                "role": "user",
+                "content": json.dumps({"question": q}, ensure_ascii=False),
+            },
+            {"role": "assistant", "content": json.dumps(a, ensure_ascii=False)},
+        ]
+    chat.append(
+        {
+            "role": "user",
+            "content": json.dumps({"question": question}, ensure_ascii=False),
+        }
+    )
     return chat
 
 
@@ -164,7 +230,7 @@ def check_coverage(queries, question):
 def parse_rewrite(raw, question):
     value = read_json(raw)
     if set(value) != {"query"}:
-        raise ValueError("Expected exactly {\"query\": ...}")
+        raise ValueError('Expected exactly {"query": ...}')
     query = check_query(value["query"], question)
     check_coverage([query], question)
     return query
@@ -174,11 +240,19 @@ def parse_decomposition(raw, question):
     value = read_json(raw)
     subs = value.get("subqueries") if set(value) == {"subqueries"} else None
     if not isinstance(subs, list) or not 1 <= len(subs) <= MAX_SUBQUERIES:
-        raise ValueError(f"Expected {{\"subqueries\": [...]}} with 1 to {MAX_SUBQUERIES} entries")
+        raise ValueError(
+            f'Expected {{"subqueries": [...]}} with 1 to {MAX_SUBQUERIES} entries'
+        )
     parsed, seen = [], set()
     for sub in subs:
-        if not isinstance(sub, dict) or set(sub) != {"source", "query"} or sub["source"] not in SOURCES:
-            raise ValueError("Each sub-question needs a source (table, figure, text) and a query")
+        if (
+            not isinstance(sub, dict)
+            or set(sub) != {"source", "query"}
+            or sub["source"] not in SOURCES
+        ):
+            raise ValueError(
+                "Each sub-question needs a source (table, figure, text) and a query"
+            )
         query = check_query(sub["query"], question)
         if query.lower() not in seen:
             seen.add(query.lower())
@@ -195,15 +269,26 @@ def interpret(mode, question, reply):
             raise ValueError("The reply hit the output limit")
         if mode == "rewrite":
             record["query"] = parse_rewrite(reply["raw"], question)
-            record["status"] = "identity" if record["query"] == " ".join(question.split()) else "rewritten"
+            record["status"] = (
+                "identity"
+                if record["query"] == " ".join(question.split())
+                else "rewritten"
+            )
         else:
             record["subqueries"] = parse_decomposition(reply["raw"], question)
             single = len(record["subqueries"]) == 1
-            same = single and record["subqueries"][0]["query"] == " ".join(question.split())
-            record["status"] = "identity" if same else "decomposed" if not single else "rewritten"
+            same = single and record["subqueries"][0]["query"] == " ".join(
+                question.split()
+            )
+            record["status"] = (
+                "identity" if same else "decomposed" if not single else "rewritten"
+            )
     except Exception as error:
-        record.update(status="fallback", error=f"{type(error).__name__}: {error}",
-                      fallback_kind="guard" if isinstance(error, GuardError) else "invalid")
+        record.update(
+            status="fallback",
+            error=f"{type(error).__name__}: {error}",
+            fallback_kind="guard" if isinstance(error, GuardError) else "invalid",
+        )
         record.pop("query", None)
         record.pop("subqueries", None)
     return record
@@ -222,7 +307,11 @@ def source_queries(record, source, policy):
         return [question]
     if policy == "rewrite":
         return [record["query"]]
-    subs = [s["query"] for s in record["subqueries"] if policy == "all" or s["source"] == source]
+    subs = [
+        s["query"]
+        for s in record["subqueries"]
+        if policy == "all" or s["source"] == source
+    ]
     return [question] + [q for q in subs if q.lower() != question.lower()]
 
 

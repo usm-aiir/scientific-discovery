@@ -26,8 +26,10 @@ TABLE_SOURCE = ("paper_id", "paper_title")
 # The figure and text sections of the settings: their keys, and which of them are paths.
 SOURCE_SECTIONS = {
     "figure": {"keys": {"index", "device", "top_k"}, "paths": ("index",)},
-    "text": {"keys": {"model", "vectors", "corpus_dirs", "device", "top_k"},
-             "paths": ("model", "vectors", "corpus_dirs")},
+    "text": {
+        "keys": {"model", "vectors", "corpus_dirs", "device", "top_k"},
+        "paths": ("model", "vectors", "corpus_dirs"),
+    },
 }
 
 
@@ -54,12 +56,21 @@ def load_config(path=DEFAULT_CONFIG):
     """Read the settings and find the files they point to."""
     path = Path(path).resolve()
     config = json.loads(path.read_text(encoding="utf-8"))
-    required = {"router_checkpoint", "stage1_index", "stage1_rerank", "table_top_k", "device", *SOURCE_SECTIONS}
+    required = {
+        "router_checkpoint",
+        "stage1_index",
+        "stage1_rerank",
+        "table_top_k",
+        "device",
+        *SOURCE_SECTIONS,
+    }
     if not isinstance(config, dict):
         raise ValueError("Runtime configuration must be a JSON object")
     optional = {"router_cutoff", "table_html_dirs"}
     if required - config.keys() or config.keys() - required - optional:
-        raise ValueError(f"Configuration requires {sorted(required)}; optional: {sorted(optional)}")
+        raise ValueError(
+            f"Configuration requires {sorted(required)}; optional: {sorted(optional)}"
+        )
     validate_cutoff(config.get("router_cutoff"))
     if type(config["stage1_rerank"]) is not bool:
         raise ValueError("stage1_rerank must be boolean")
@@ -76,9 +87,13 @@ def load_config(path=DEFAULT_CONFIG):
             raise ValueError(f"{key} must be a nonempty artifact path")
         config[key] = str((path.parent / Path(value).expanduser()).resolve())
     html_dirs = config.get("table_html_dirs", [])
-    if not isinstance(html_dirs, list) or not all(isinstance(d, str) and d.strip() for d in html_dirs):
+    if not isinstance(html_dirs, list) or not all(
+        isinstance(d, str) and d.strip() for d in html_dirs
+    ):
         raise ValueError("table_html_dirs must be a list of folder paths")
-    config["table_html_dirs"] = [str((path.parent / Path(d).expanduser()).resolve()) for d in html_dirs]
+    config["table_html_dirs"] = [
+        str((path.parent / Path(d).expanduser()).resolve()) for d in html_dirs
+    ]
     for name in SOURCE_SECTIONS:
         config[name] = _resolve_section(name, config[name], path.parent)
     return config
@@ -87,7 +102,10 @@ def load_config(path=DEFAULT_CONFIG):
 def error_result(message, error_type, status="error"):
     """Keep a record of what went wrong so it shows up in the results."""
     return {
-        "status": status, "items": [], "provenance": {}, "timings": {},
+        "status": status,
+        "items": [],
+        "provenance": {},
+        "timings": {},
         "errors": [{"error": message, "error_type": error_type}],
     }
 
@@ -131,19 +149,35 @@ class TableRetriever:
             source = self.searcher.corpus.get(table_id) or {}
             contexts[table_id] = {
                 key: source.get(key)
-                for key in ("paper_id", "paper_title", "caption", "sub_caption", "footnotes", "units")
+                for key in (
+                    "paper_id",
+                    "paper_title",
+                    "caption",
+                    "sub_caption",
+                    "footnotes",
+                    "units",
+                )
             }
-            items.append({
-                "item_id": table_id, "modality": "table", "rank": len(items) + 1,
-                "score": float(table["retrieval_score"]),
-                "content": {**{key: source[key] for key in TABLE_CONTENT if key in source},
-                            **self.column_headers(table_id, source)},
-                "source": {key: source.get(key) for key in TABLE_SOURCE},
-            })
+            items.append(
+                {
+                    "item_id": table_id,
+                    "modality": "table",
+                    "rank": len(items) + 1,
+                    "score": float(table["retrieval_score"]),
+                    "content": {
+                        **{key: source[key] for key in TABLE_CONTENT if key in source},
+                        **self.column_headers(table_id, source),
+                    },
+                    "source": {key: source.get(key) for key in TABLE_SOURCE},
+                }
+            )
         return {
-            "status": native["status"], "items": items,
-            "table_context": contexts, "native": native,
-            "provenance": native["configuration"], "timings": native["timings"],
+            "status": native["status"],
+            "items": items,
+            "table_context": contexts,
+            "native": native,
+            "provenance": native["configuration"],
+            "timings": native["timings"],
             "errors": native["errors"],
         }
 
@@ -159,9 +193,13 @@ class ItemRetriever:
     def search(self, query, *, query_id=None):
         """Find the top items for this question."""
         found = self.searcher.search(query, top_k=self.top_k)
-        return {"status": "complete", "items": found["items"],
-                "provenance": dict(self.searcher.provenance, top_k=self.top_k),
-                "timings": found["timings"], "errors": []}
+        return {
+            "status": "complete",
+            "items": found["items"],
+            "provenance": dict(self.searcher.provenance, top_k=self.top_k),
+            "timings": found["timings"],
+            "errors": [],
+        }
 
 
 class UnavailableRetriever:
@@ -182,8 +220,11 @@ def required_files(config):
     return {
         "table": [Path(config["stage1_index"]) / "prepared.json"],
         "figure": [Path(figure["index"]) / "manifest.json"],
-        "text": [Path(text["model"]), Path(text["vectors"]) / "meta.json",
-                 *map(Path, text["corpus_dirs"])],
+        "text": [
+            Path(text["model"]),
+            Path(text["vectors"]) / "meta.json",
+            *map(Path, text["corpus_dirs"]),
+        ],
     }
 
 
@@ -193,7 +234,9 @@ def missing_sources(config):
     for source, paths in required_files(config).items():
         absent = [str(p) for p in paths if not p.exists()]
         if absent:
-            missing[source] = f"{source} search is unavailable; missing: {', '.join(absent)}"
+            missing[source] = (
+                f"{source} search is unavailable; missing: {', '.join(absent)}"
+            )
     return missing
 
 
@@ -202,14 +245,20 @@ def build_source_retrievers(config, resolve_device, skip=()):
     adapters = {}
     if "figure" not in skip:
         from figure_retrieval.search import FigureSearcher
+
         section = config["figure"]
         searcher = FigureSearcher(section["index"], resolve_device(section["device"]))
         adapters["figure"] = ItemRetriever(searcher, section["top_k"])
     if "text" not in skip:
         from text_retrieval.search import TextSearcher
+
         section = config["text"]
-        searcher = TextSearcher(section["model"], section["vectors"], section["corpus_dirs"],
-                                resolve_device(section["device"]))
+        searcher = TextSearcher(
+            section["model"],
+            section["vectors"],
+            section["corpus_dirs"],
+            resolve_device(section["device"]),
+        )
         adapters["text"] = ItemRetriever(searcher, section["top_k"])
     return adapters
 
@@ -231,15 +280,23 @@ class RoutedSearch:
         from table_retrieval.search import TableSearcher
 
         device = resolve_device(config["device"])
-        router = ModernBERTRouter(config["router_checkpoint"], device, config.get("router_cutoff"))
+        router = ModernBERTRouter(
+            config["router_checkpoint"], device, config.get("router_cutoff")
+        )
         adapters = dict(retrievers or {})
         missing = missing_sources(config)
         for source, reason in missing.items():
             adapters.setdefault(source, UnavailableRetriever(reason))
         if "table" not in adapters:
-            searcher = TableSearcher.from_index(config["stage1_index"], device, rerank=config["stage1_rerank"])
-            adapters["table"] = TableRetriever(searcher, config["table_top_k"], config.get("table_html_dirs", []))
-        for name, adapter in build_source_retrievers(config, resolve_device, skip=set(adapters)).items():
+            searcher = TableSearcher.from_index(
+                config["stage1_index"], device, rerank=config["stage1_rerank"]
+            )
+            adapters["table"] = TableRetriever(
+                searcher, config["table_top_k"], config.get("table_html_dirs", [])
+            )
+        for name, adapter in build_source_retrievers(
+            config, resolve_device, skip=set(adapters)
+        ).items():
             adapters[name] = adapter
         return cls(router, adapters)
 
@@ -259,7 +316,9 @@ class RoutedSearch:
             adapter = self.retrievers.get(modality)
             if adapter is None:
                 result = error_result(
-                    "Retriever is not registered", "UnavailableRetriever", status="unavailable"
+                    "Retriever is not registered",
+                    "UnavailableRetriever",
+                    status="unavailable",
                 )
             else:
                 try:
@@ -278,11 +337,16 @@ class RoutedSearch:
         else:
             status = "error"
         output = {
-            "schema_version": "1.0", "query": query, "query_id": query_id,
+            "schema_version": "1.0",
+            "query": query,
+            "query_id": query_id,
             "created_at_utc": datetime.now(timezone.utc).isoformat(),
-            "routing": decision, "status": status, "modalities": results,
+            "routing": decision,
+            "status": status,
+            "modalities": results,
             "timings": {
-                "routing_seconds": routed - started, **timings,
+                "routing_seconds": routed - started,
+                **timings,
                 "total_seconds": perf_counter() - started,
             },
         }
@@ -295,7 +359,9 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--query", required=True)
     parser.add_argument("--query-id")
-    parser.add_argument("--output", type=Path, required=True, help="New JSON output file")
+    parser.add_argument(
+        "--output", type=Path, required=True, help="New JSON output file"
+    )
     args = parser.parse_args(argv)
     validate_query(args.query)
     if args.output.exists():

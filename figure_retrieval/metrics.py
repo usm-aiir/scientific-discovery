@@ -10,7 +10,11 @@ from .data import collapse_to_figures, parent_figure_id
 
 
 def dcg_at_k(grades, k):
-    return sum((2 ** g - 1) / math.log2(i + 1) for i, g in enumerate(grades[:k], start=1) if g > 0)
+    return sum(
+        (2**g - 1) / math.log2(i + 1)
+        for i, g in enumerate(grades[:k], start=1)
+        if g > 0
+    )
 
 
 def ndcg_at_k(ranked, labels, k):
@@ -21,7 +25,11 @@ def ndcg_at_k(ranked, labels, k):
 
 def recall_at_k(ranked, labels, k):
     relevant = sum(1 for g in labels.values() if g > 0)
-    return sum(1 for d in ranked[:k] if labels.get(d, 0) > 0) / relevant if relevant else 0.0
+    return (
+        sum(1 for d in ranked[:k] if labels.get(d, 0) > 0) / relevant
+        if relevant
+        else 0.0
+    )
 
 
 def reciprocal_rank(ranked, labels):
@@ -39,10 +47,14 @@ def evaluate_run(run, qrels, k_list=(10,)):
     qrels: {query_id: {figure_id: grade}} (whole figures only)
     Returns {"ndcg@10": ..., "recall@10": ..., "mrr": ...}.
     """
-    panels = sorted({d for docs in qrels.values() for d in docs if parent_figure_id(d) != d})
+    panels = sorted(
+        {d for docs in qrels.values() for d in docs if parent_figure_id(d) != d}
+    )
     if panels:
-        raise ValueError(f"{len(panels)} labels name panels (e.g. {panels[:3]}); "
-                         "scoring counts panels as their whole figure, so labels must name whole figures.")
+        raise ValueError(
+            f"{len(panels)} labels name panels (e.g. {panels[:3]}); "
+            "scoring counts panels as their whole figure, so labels must name whole figures."
+        )
     run = {qid: collapse_to_figures(ranked) for qid, ranked in run.items()}
     scores = {f"ndcg@{k}": [] for k in k_list}
     scores.update({f"recall@{k}": [] for k in k_list})
@@ -62,7 +74,11 @@ def evaluate_run(run, qrels, k_list=(10,)):
         scores["mrr"].append(reciprocal_rank(run[qid], labels))
 
     if no_relevant:
-        print(f"[NOTE] {no_relevant} questions have no relevant figure; left out of the means.")
+        print(
+            f"[NOTE] {no_relevant} questions have no relevant figure; left out of the means."
+        )
     if not_in_run:
-        print(f"[WARN] {not_in_run} labeled questions are missing from the run; left out of the means.")
+        print(
+            f"[WARN] {not_in_run} labeled questions are missing from the run; left out of the means."
+        )
     return {name: sum(v) / len(v) if v else 0.0 for name, v in scores.items()}

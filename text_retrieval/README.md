@@ -14,8 +14,12 @@ From the repository folder, on a GPU with about 8 GB free:
 import json
 from text_retrieval.search import TextSearcher
 
-live = json.load(open("router/settings.json"))["text"]     # the live model and its saved vectors
-searcher = TextSearcher(live["model"], live["vectors"], live["corpus_dirs"], device="cuda:0")
+live = json.load(open("router/settings.json"))[
+    "text"
+]  # the live model and its saved vectors
+searcher = TextSearcher(
+    live["model"], live["vectors"], live["corpus_dirs"], device="cuda:0"
+)
 searcher.search("How does accuracy change with model size?", top_k=5)
 ```
 

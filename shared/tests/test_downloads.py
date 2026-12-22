@@ -4,6 +4,7 @@ A download must never replace or half-fill a model folder, because people share 
 
     python -m pytest shared/tests/test_downloads.py
 """
+
 import json
 
 import pytest
@@ -18,15 +19,26 @@ def release(tmp_path):
     (source / "tokenizer").mkdir(parents=True)
     (source / "config.json").write_text('{"layers": 2}')
     (source / "tokenizer" / "vocab.txt").write_text("a\nb\n")
-    pack_release({"model": (source, "model/reranker", "reranker")}, tmp_path / "release", "lab/repo", "v1")
+    pack_release(
+        {"model": (source, "model/reranker", "reranker")},
+        tmp_path / "release",
+        "lab/repo",
+        "v1",
+    )
     return tmp_path / "release" / "release.json", tmp_path / "release"
 
 
-def test_download_gives_the_same_files_and_a_second_run_does_nothing(release, tmp_path, capsys):
+def test_download_gives_the_same_files_and_a_second_run_does_nothing(
+    release, tmp_path, capsys
+):
     manifest, files = release
     download_release(manifest, tmp_path / "repo", source_dir=files)
-    assert (tmp_path / "repo/model/reranker/tokenizer/vocab.txt").read_text() == "a\nb\n"
-    assert json.loads((tmp_path / "repo/model/reranker/config.json").read_text()) == {"layers": 2}
+    assert (
+        tmp_path / "repo/model/reranker/tokenizer/vocab.txt"
+    ).read_text() == "a\nb\n"
+    assert json.loads((tmp_path / "repo/model/reranker/config.json").read_text()) == {
+        "layers": 2
+    }
     download_release(manifest, tmp_path / "repo", source_dir=files)
     assert "already up to date" in capsys.readouterr().out
 

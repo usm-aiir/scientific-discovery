@@ -133,6 +133,7 @@ log = logging.getLogger(__name__)
 # Networking helpers
 # ---------------------------------------------------------------------------
 
+
 def fetch_soup(url: str) -> Optional[BeautifulSoup]:
     """
     Download *url* and return a BeautifulSoup parse tree.
@@ -152,10 +153,18 @@ def fetch_soup(url: str) -> Optional[BeautifulSoup]:
             if status == 404:
                 log.debug("404 – paper does not exist: %s", url)
                 return None
-            log.warning("HTTP %s on attempt %d/%d for %s", status, attempt, MAX_RETRIES, url)
+            log.warning(
+                "HTTP %s on attempt %d/%d for %s", status, attempt, MAX_RETRIES, url
+            )
 
         except requests.exceptions.RequestException as exc:
-            log.warning("Request error on attempt %d/%d for %s: %s", attempt, MAX_RETRIES, url, exc)
+            log.warning(
+                "Request error on attempt %d/%d for %s: %s",
+                attempt,
+                MAX_RETRIES,
+                url,
+                exc,
+            )
 
         if attempt < MAX_RETRIES:
             time.sleep(RETRY_BACKOFF_SECONDS)
@@ -167,6 +176,7 @@ def fetch_soup(url: str) -> Optional[BeautifulSoup]:
 # ---------------------------------------------------------------------------
 # Text, math, and footnote extraction
 # ---------------------------------------------------------------------------
+
 
 def _flatten_nested_table(table_tag: Tag) -> str:
     """
@@ -219,7 +229,9 @@ def extract_text_and_footnotes(element) -> Tuple[str, List[dict]]:
                     if isinstance(child, NavigableString):
                         inner.append(str(child))
                         continue
-                    child_classes = child.get("class", []) if isinstance(child, Tag) else []
+                    child_classes = (
+                        child.get("class", []) if isinstance(child, Tag) else []
+                    )
                     if child.name == "sup" and "ltx_note_mark" in child_classes:
                         continue
                     if "ltx_tag_note" in child_classes:
@@ -253,6 +265,7 @@ def _dedupe_footnotes(footnotes: List[dict]) -> List[dict]:
 # Caption helpers
 # ---------------------------------------------------------------------------
 
+
 def _outer_table_caption(table_fig: Tag) -> Tuple[str, List[dict]]:
     """
     Extract the top-level caption from a table figure element.
@@ -262,7 +275,11 @@ def _outer_table_caption(table_fig: Tag) -> Tuple[str, List[dict]]:
     sub-panel captions.
     """
     for tag in table_fig.children:
-        if isinstance(tag, Tag) and tag.name == "figcaption" and "ltx_caption" in tag.get("class", []):
+        if (
+            isinstance(tag, Tag)
+            and tag.name == "figcaption"
+            and "ltx_caption" in tag.get("class", [])
+        ):
             return extract_text_and_footnotes(tag)
     return "", []
 
@@ -284,6 +301,7 @@ def _split_subcaptions(caption: str) -> List[Tuple[str, str]]:
 # ---------------------------------------------------------------------------
 # Grid extraction (handles thead/tbody, rowspan, colspan, nested tables)
 # ---------------------------------------------------------------------------
+
 
 def _iter_top_level_rows(table_tag: Tag) -> List[Tag]:
     """
@@ -333,9 +351,9 @@ def extract_table_grid(table_tag: Tag) -> Tuple[List[dict], int, int, List[dict]
             footnotes.extend(cell_footnotes)
 
             cell: dict = {
-                "row":       row_idx,
-                "col":       col_idx,
-                "text":      text,
+                "row": row_idx,
+                "col": col_idx,
+                "text": text,
                 "is_header": cell_tag.name == "th",
             }
             if colspan > 1:
@@ -363,6 +381,7 @@ def extract_table_grid(table_tag: Tag) -> Tuple[List[dict], int, int, List[dict]
 # (handles the rare multi-figcaption merged-wrapper quirk)
 # ---------------------------------------------------------------------------
 
+
 def _split_into_logical_groups(table_fig: Tag) -> List[Tuple[Optional[Tag], List[Tag]]]:
     """Pair each caption with its table, whichever one appears first."""
     children = [child for child in table_fig.children if isinstance(child, Tag)]
@@ -372,23 +391,30 @@ def _split_into_logical_groups(table_fig: Tag) -> List[Tuple[Optional[Tag], List
         if table_fig.find("table", class_="ltx_tabular"):
             return [(None, children)]
         return []
-    numbered = [i for i in captions
-                if _CAPTION_LABEL_RE.search(children[i].get_text(" ", strip=True))]
+    numbered = [
+        i
+        for i in captions
+        if _CAPTION_LABEL_RE.search(children[i].get_text(" ", strip=True))
+    ]
     if len(numbered) == 1:
         # Other figcaptions in the wrapper are notes, not new tables.
         i = numbered[0]
-        return [(children[i], [child for j, child in enumerate(children)
-                               if j not in captions])]
+        return [
+            (
+                children[i],
+                [child for j, child in enumerate(children) if j not in captions],
+            )
+        ]
     if len(captions) == 1:
         i = captions[0]
-        return [(children[i], children[:i] + children[i + 1:])]
+        return [(children[i], children[:i] + children[i + 1 :])]
 
     groups = []
     if captions[0] == 0:
         # Each caption starts a group.
         for n, i in enumerate(captions):
             end = captions[n + 1] if n + 1 < len(captions) else len(children)
-            groups.append((children[i], children[i + 1:end]))
+            groups.append((children[i], children[i + 1 : end]))
     else:
         # Each caption ends a group.
         start = 0
@@ -408,8 +434,11 @@ def _find_panels(content_tags: List[Tag]) -> List[Tag]:
             classes = candidate.get("class", [])
             if not {"ltx_table_panel", "ltx_figure_panel"} & set(classes):
                 continue
-            if any({"ltx_table_panel", "ltx_figure_panel"} & set(parent.get("class", []))
-                   for parent in candidate.parents if isinstance(parent, Tag) and parent.name == "figure"):
+            if any(
+                {"ltx_table_panel", "ltx_figure_panel"} & set(parent.get("class", []))
+                for parent in candidate.parents
+                if isinstance(parent, Tag) and parent.name == "figure"
+            ):
                 continue
             panels.append(candidate)
     return panels
@@ -421,13 +450,16 @@ def _find_top_level_tables(content_tags: List[Tag]) -> List[Tag]:
     for tag in content_tags:
         candidates = [tag] if tag.name == "table" else []
         candidates += tag.find_all("table")
-        tables.extend(table for table in candidates if table.find_parent("table") is None)
+        tables.extend(
+            table for table in candidates if table.find_parent("table") is None
+        )
     return tables
 
 
 # ---------------------------------------------------------------------------
 # Internal table parsing
 # ---------------------------------------------------------------------------
+
 
 def _parse_tables(soup: BeautifulSoup, paper_id: str) -> List[dict]:
     """
@@ -442,7 +474,8 @@ def _parse_tables(soup: BeautifulSoup, paper_id: str) -> List[dict]:
     sequential_idx = 0
 
     top_level_tables = [
-        fig for fig in soup.find_all("figure", class_="ltx_table")
+        fig
+        for fig in soup.find_all("figure", class_="ltx_table")
         if not {"ltx_figure_panel", "ltx_table_panel"} & set(fig.get("class", []))
     ]
 
@@ -453,7 +486,8 @@ def _parse_tables(soup: BeautifulSoup, paper_id: str) -> List[dict]:
             sequential_idx += 1
             outer_caption, outer_footnotes = (
                 extract_text_and_footnotes(figcaption_tag)
-                if figcaption_tag is not None else ("", [])
+                if figcaption_tag is not None
+                else ("", [])
             )
 
             num_match = re.search(r"\bTable\s+(\d+)", outer_caption, re.IGNORECASE)
@@ -463,8 +497,13 @@ def _parse_tables(soup: BeautifulSoup, paper_id: str) -> List[dict]:
 
             if panels:
                 _append_panel_records(
-                    records, panels, outer_caption, outer_footnotes,
-                    table_num, wrapper_html_id, paper_id,
+                    records,
+                    panels,
+                    outer_caption,
+                    outer_footnotes,
+                    table_num,
+                    wrapper_html_id,
+                    paper_id,
                 )
             else:
                 tables = _find_top_level_tables(content_tags)
@@ -472,13 +511,23 @@ def _parse_tables(soup: BeautifulSoup, paper_id: str) -> List[dict]:
                     continue
                 if len(tables) == 1:
                     _append_single_record(
-                        records, tables[0], outer_caption, outer_footnotes,
-                        table_num, wrapper_html_id, paper_id,
+                        records,
+                        tables[0],
+                        outer_caption,
+                        outer_footnotes,
+                        table_num,
+                        wrapper_html_id,
+                        paper_id,
                     )
                 else:
                     _append_sibling_records(
-                        records, tables, outer_caption, outer_footnotes,
-                        table_num, wrapper_html_id, paper_id,
+                        records,
+                        tables,
+                        outer_caption,
+                        outer_footnotes,
+                        table_num,
+                        wrapper_html_id,
+                        paper_id,
                     )
 
     return records
@@ -498,22 +547,30 @@ def _append_sibling_records(
     if len(labels) == len(tables):
         for table, (letter, sub_caption) in zip(tables, labels):
             cells, n_rows, n_cols, cell_footnotes = extract_table_grid(table)
-            records.append({
-                "table_id": f"{paper_id}_T{table_num}{letter}",
-                "html_id": table.get("id", html_id),
-                "table_num": table_num,
-                "sub_id": letter,
-                "caption": caption,
-                "sub_caption": sub_caption,
-                "n_rows": n_rows,
-                "n_cols": n_cols,
-                "cells": cells,
-                "footnotes": _dedupe_footnotes(footnotes + cell_footnotes),
-            })
+            records.append(
+                {
+                    "table_id": f"{paper_id}_T{table_num}{letter}",
+                    "html_id": table.get("id", html_id),
+                    "table_num": table_num,
+                    "sub_id": letter,
+                    "caption": caption,
+                    "sub_caption": sub_caption,
+                    "n_rows": n_rows,
+                    "n_cols": n_cols,
+                    "cells": cells,
+                    "footnotes": _dedupe_footnotes(footnotes + cell_footnotes),
+                }
+            )
         return
 
     _append_merged_record(
-        records, tables, caption, footnotes, table_num, html_id, paper_id,
+        records,
+        tables,
+        caption,
+        footnotes,
+        table_num,
+        html_id,
+        paper_id,
     )
 
 
@@ -537,18 +594,20 @@ def _append_merged_record(
         notes.extend(cell_footnotes)
         row_offset += n_rows
         width = max(width, n_cols)
-    records.append({
-        "table_id": f"{paper_id}_T{table_num}",
-        "html_id": html_id,
-        "table_num": table_num,
-        "sub_id": None,
-        "caption": caption,
-        "sub_caption": None,
-        "n_rows": row_offset,
-        "n_cols": width,
-        "cells": cells,
-        "footnotes": _dedupe_footnotes(notes),
-    })
+    records.append(
+        {
+            "table_id": f"{paper_id}_T{table_num}",
+            "html_id": html_id,
+            "table_num": table_num,
+            "sub_id": None,
+            "caption": caption,
+            "sub_caption": None,
+            "n_rows": row_offset,
+            "n_cols": width,
+            "cells": cells,
+            "footnotes": _dedupe_footnotes(notes),
+        }
+    )
 
 
 def _append_panel_records(
@@ -585,8 +644,13 @@ def _append_panel_records(
         for notes in panel_footnotes_list:
             footnotes.extend(notes)
         _append_merged_record(
-            records, _find_top_level_tables(panels), outer_caption, footnotes,
-            table_num, wrapper_html_id, paper_id,
+            records,
+            _find_top_level_tables(panels),
+            outer_caption,
+            footnotes,
+            table_num,
+            wrapper_html_id,
+            paper_id,
         )
         return
 
@@ -596,15 +660,21 @@ def _append_panel_records(
             continue
         sub_id = panel_sub_ids[idx]
         _append_merged_record(
-            records, tables, outer_caption,
+            records,
+            tables,
+            outer_caption,
             outer_footnotes + panel_footnotes_list[idx],
-            table_num, panel.get("id", wrapper_html_id), paper_id,
+            table_num,
+            panel.get("id", wrapper_html_id),
+            paper_id,
         )
-        records[-1].update({
-            "table_id":    f"{paper_id}_T{table_num}{sub_id}",
-            "sub_id":      sub_id,
-            "sub_caption": panel_captions[idx],
-        })
+        records[-1].update(
+            {
+                "table_id": f"{paper_id}_T{table_num}{sub_id}",
+                "sub_id": sub_id,
+                "sub_caption": panel_captions[idx],
+            }
+        )
 
 
 def _append_single_record(
@@ -621,23 +691,26 @@ def _append_single_record(
     fns = list(outer_footnotes)
     fns.extend(cell_footnotes)
 
-    records.append({
-        "table_id":    f"{paper_id}_T{table_num}",
-        "html_id":     wrapper_html_id,
-        "table_num":   table_num,
-        "sub_id":      None,
-        "caption":     outer_caption,
-        "sub_caption": None,
-        "n_rows":      n_rows,
-        "n_cols":      n_cols,
-        "cells":       cells,
-        "footnotes":   _dedupe_footnotes(fns),
-    })
+    records.append(
+        {
+            "table_id": f"{paper_id}_T{table_num}",
+            "html_id": wrapper_html_id,
+            "table_num": table_num,
+            "sub_id": None,
+            "caption": outer_caption,
+            "sub_caption": None,
+            "n_rows": n_rows,
+            "n_cols": n_cols,
+            "cells": cells,
+            "footnotes": _dedupe_footnotes(fns),
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
 # Internal: in-text references to tables
 # ---------------------------------------------------------------------------
+
 
 def _roman_to_int(s: str) -> int | None:
     """Convert a Roman numeral string to an integer, or return None if not valid."""
@@ -656,10 +729,10 @@ def _roman_to_int(s: str) -> int | None:
 # Matches the label portion of a table caption, e.g.:
 #   "Table 3"  "TABLE III"  "Table A1"  "Tab. 4b"  "Table B.2"
 _CAPTION_LABEL_RE = re.compile(
-    r"\bTab(?:le|\.?)?\s*"          # Tab / Table / Tab.
-    r"([A-Z]\.?)?"                  # optional appendix letter prefix (A, B, A.)
-    r"(\d+|[IVXLCDMivxlcdm]+)"     # Arabic digits OR Roman numerals
-    r"(?:[a-z]|\([a-z]\))?",        # optional sub-table suffix
+    r"\bTab(?:le|\.?)?\s*"  # Tab / Table / Tab.
+    r"([A-Z]\.?)?"  # optional appendix letter prefix (A, B, A.)
+    r"(\d+|[IVXLCDMivxlcdm]+)"  # Arabic digits OR Roman numerals
+    r"(?:[a-z]|\([a-z]\))?",  # optional sub-table suffix
     re.IGNORECASE,
 )
 
@@ -683,19 +756,23 @@ def _parse_table_references(soup: BeautifulSoup) -> dict:
     sequential_idx = 0
 
     top_level_tables = [
-        fig for fig in soup.find_all("figure", class_="ltx_table")
+        fig
+        for fig in soup.find_all("figure", class_="ltx_table")
         if not {"ltx_figure_panel", "ltx_table_panel"} & set(fig.get("class", []))
     ]
     for table_fig in top_level_tables:
         for figcaption_tag, _ in _split_into_logical_groups(table_fig):
             sequential_idx += 1
-            caption = (extract_text_and_footnotes(figcaption_tag)[0]
-                       if figcaption_tag is not None else "")
+            caption = (
+                extract_text_and_footnotes(figcaption_tag)[0]
+                if figcaption_tag is not None
+                else ""
+            )
             m = _CAPTION_LABEL_RE.search(caption)
             if m:
                 prefix = (m.group(1) or "").rstrip(".")
                 number = m.group(2)
-                label  = f"{prefix}{number}" if prefix else number
+                label = f"{prefix}{number}" if prefix else number
             else:
                 label = str(sequential_idx)
             table_labels.append(label)
@@ -723,6 +800,7 @@ def _parse_table_references(soup: BeautifulSoup) -> dict:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def build_table_records(soup: BeautifulSoup, paper_id: str) -> List[dict]:
     """
@@ -759,7 +837,7 @@ def build_table_records(soup: BeautifulSoup, paper_id: str) -> List[dict]:
         if m:
             prefix = (m.group(1) or "").rstrip(".")
             number = m.group(2)
-            label  = f"{prefix}{number}" if prefix else number
+            label = f"{prefix}{number}" if prefix else number
         else:
             label = str(rec["table_num"])
         rec["references"] = refs_by_label.get(label, [])
@@ -814,7 +892,9 @@ def _load_scraped_paper_ids(jsonl_path: Path, metadata_path: Path) -> set:
                     if pid:
                         scraped.add(pid)
         except Exception as exc:
-            log.warning("Could not read existing metadata at %s: %s", metadata_path, exc)
+            log.warning(
+                "Could not read existing metadata at %s: %s", metadata_path, exc
+            )
 
     if scraped:
         log.info(
@@ -902,9 +982,13 @@ def _parse_categories(paper_id: str) -> list[str]:
         if resp.status_code == 200:
             root = ET.fromstring(resp.content)
             for tag in root.findall(".//{http://www.w3.org/2005/Atom}category"):
-                term   = tag.get("term", "")
+                term = tag.get("term", "")
                 scheme = tag.get("scheme", "")
-                if term and scheme == "http://arxiv.org/schemas/atom" and term not in categories:
+                if (
+                    term
+                    and scheme == "http://arxiv.org/schemas/atom"
+                    and term not in categories
+                ):
                     categories.append(term)
     except Exception as exc:
         log.warning("arXiv API category lookup failed for %s: %s", paper_id, exc)
@@ -938,18 +1022,21 @@ def _write_metadata_row(
         )
         if is_new:
             writer.writeheader()
-        writer.writerow({
-            "url":        paper_url,
-            "paper_id":   paper_id,
-            "title":      title,
-            "abstract":   abstract,
-            "categories": "; ".join(categories),
-        })
+        writer.writerow(
+            {
+                "url": paper_url,
+                "paper_id": paper_id,
+                "title": title,
+                "abstract": abstract,
+                "categories": "; ".join(categories),
+            }
+        )
 
 
 # ---------------------------------------------------------------------------
 # Per-paper and batch processing
 # ---------------------------------------------------------------------------
+
 
 def process_paper(
     paper_id: str,
@@ -981,7 +1068,7 @@ def process_paper(
     bool
         True if the paper was found and processed, False otherwise.
     """
-    full_id   = f"{year}{month}.{paper_id}"
+    full_id = f"{year}{month}.{paper_id}"
     paper_url = ARXIV_HTML_BASE + full_id
     log.info("Processing %s …", paper_url)
 
@@ -990,18 +1077,24 @@ def process_paper(
         return False
 
     title, abstract = _parse_title_abstract(soup)
-    categories      = _parse_categories(full_id)
-    table_records   = build_table_records(soup, paper_id=full_id)
+    categories = _parse_categories(full_id)
+    table_records = build_table_records(soup, paper_id=full_id)
 
     write_tables_jsonl(table_records, output_dir / "tables" / f"{year}_{month}.jsonl")
     _write_metadata_row(
-        paper_url, full_id, title, abstract, categories,
+        paper_url,
+        full_id,
+        title,
+        abstract,
+        categories,
         output_dir / f"table_metadata_{year}_{month}.tsv",
     )
 
     log.info(
         "  ✓ %s – %d table record(s), %d category/ies",
-        full_id, len(table_records), len(categories),
+        full_id,
+        len(table_records),
+        len(categories),
     )
     return True
 
@@ -1036,10 +1129,13 @@ def scrape_month(
     """
     log.info(
         "=== Scraping tables for %s/%s (starting at %s.%05d) ===",
-        year, month, year + month, start_id,
+        year,
+        month,
+        year + month,
+        start_id,
     )
 
-    jsonl_path    = output_dir / "tables" / f"{year}_{month}.jsonl"
+    jsonl_path = output_dir / "tables" / f"{year}_{month}.jsonl"
     metadata_path = output_dir / f"table_metadata_{year}_{month}.tsv"
     already_scraped = _load_scraped_paper_ids(jsonl_path, metadata_path)
 
@@ -1047,7 +1143,7 @@ def scrape_month(
 
     for numeric_id in range(start_id, 100_000):
         paper_id = f"{numeric_id:05d}"
-        full_id  = f"{year}{month}.{paper_id}"
+        full_id = f"{year}{month}.{paper_id}"
 
         if full_id in already_scraped:
             log.debug("Skipping %s – already scraped.", full_id)
@@ -1098,6 +1194,7 @@ def scrape_range(
 # Category backfill
 # ---------------------------------------------------------------------------
 
+
 def backfill_categories(year: str, month: str, output_dir: Path) -> None:
     """
     Re-fetch arXiv categories for papers that have a blank categories field
@@ -1131,7 +1228,9 @@ def backfill_categories(year: str, month: str, output_dir: Path) -> None:
 
     log.info(
         "Backfilling categories for %d / %d papers in %s …",
-        n_missing, len(df), metadata_path,
+        n_missing,
+        len(df),
+        metadata_path,
     )
 
     for idx in df[missing].index:
@@ -1155,18 +1254,23 @@ if __name__ == "__main__":
         description="Scrape arXiv tables and metadata for a given month.",
         epilog="Example: python table_scraper.py 24 10",
     )
-    parser.add_argument("year",  help="Two-digit year  (e.g. 24 for 2024)")
+    parser.add_argument("year", help="Two-digit year  (e.g. 24 for 2024)")
     parser.add_argument("month", help="Two-digit month (e.g. 10 for October)")
     parser.add_argument(
-        "--max-papers", type=int, default=None,
+        "--max-papers",
+        type=int,
+        default=None,
         help="Stop after this many papers (useful for testing).",
     )
     parser.add_argument(
-        "--start-id", type=int, default=1,
+        "--start-id",
+        type=int,
+        default=1,
         help="Paper sequence number to start from (default 1).",
     )
     parser.add_argument(
-        "--backfill-categories", action="store_true",
+        "--backfill-categories",
+        action="store_true",
         help=(
             "Re-fetch categories from the arXiv API for any paper in the "
             "metadata TSV that currently has a blank categories field. "
@@ -1180,5 +1284,10 @@ if __name__ == "__main__":
     if args.backfill_categories:
         backfill_categories(args.year, args.month, OUTPUT_ROOT)
     else:
-        scrape_month(args.year, args.month, OUTPUT_ROOT,
-                     max_papers=args.max_papers, start_id=args.start_id)
+        scrape_month(
+            args.year,
+            args.month,
+            OUTPUT_ROOT,
+            max_papers=args.max_papers,
+            start_id=args.start_id,
+        )

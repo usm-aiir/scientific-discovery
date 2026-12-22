@@ -26,7 +26,10 @@ def find_netstore():
     """~/netstore1 on some machines (e.g. ant), /mnt/netstore1_home/<user> on others (e.g. turing)."""
     if os.environ.get("NETSTORE"):
         return os.environ["NETSTORE"]
-    for candidate in (os.path.expanduser("~/netstore1"), f"/mnt/netstore1_home/{getpass.getuser()}"):
+    for candidate in (
+        os.path.expanduser("~/netstore1"),
+        f"/mnt/netstore1_home/{getpass.getuser()}",
+    ):
         if os.path.isdir(candidate):
             return candidate
     return os.path.expanduser("~/netstore1")
@@ -40,7 +43,9 @@ os.environ.setdefault("HF_HOME", f"{NETSTORE}/HF")
 SCIDIS = os.environ.get("SCIDIS_ROOT", "/mnt/netstore1_home/behrooz.mansouri/SciDis")
 QUERIES = os.environ.get("SCIDIS_QUERIES", f"{SCIDIS}/SciDis_Queries_Revised")
 FIGURE_QRELS = os.environ.get("FIGURE_QRELS_DIR", f"{NETSTORE}/scidis_revised/figure")
-OUT_ROOT = os.path.expanduser(os.environ.get("TEXT_OUT_ROOT", f"{NETSTORE}/text_retrieval"))
+OUT_ROOT = os.path.expanduser(
+    os.environ.get("TEXT_OUT_ROOT", f"{NETSTORE}/text_retrieval")
+)
 CACHE_DIR = f"{OUT_ROOT}/embedding_cache"
 MONTHS = ("25_03", "25_04", "25_05")
 
@@ -48,7 +53,7 @@ TASKS = {
     "paragraph": {
         "data": QUERIES,
         "questions": "{split}_Paragraph.json",
-        "qrels_dir": None,                      # the labels sit next to the questions
+        "qrels_dir": None,  # the labels sit next to the questions
         "qrels": "{split}_Paragraph_qrels.tsv",
         "corpus": [f"{SCIDIS}/{m}/paragraphs" for m in MONTHS],
     },
@@ -57,7 +62,7 @@ TASKS = {
         "questions": "{split}_Figure.json",
         "qrels_dir": FIGURE_QRELS,
         "qrels": "{split}_Figure_qrels.tsv",
-        "corpus": [f"{SCIDIS}/{m}/figures" for m in MONTHS],   # one JSON per paper
+        "corpus": [f"{SCIDIS}/{m}/figures" for m in MONTHS],  # one JSON per paper
     },
 }
 
@@ -68,8 +73,12 @@ def task_paths(task):
     qrels_dir = t["qrels_dir"] or t["data"]
     paths = {"corpus": t["corpus"]}
     for split in ("Train", "Val", "Test"):
-        paths[f"{split.lower()}_json"] = f"{t['data']}/" + t["questions"].format(split=split)
-        paths[f"{split.lower()}_qrels"] = f"{qrels_dir}/" + t["qrels"].format(split=split)
+        paths[f"{split.lower()}_json"] = f"{t['data']}/" + t["questions"].format(
+            split=split
+        )
+        paths[f"{split.lower()}_qrels"] = f"{qrels_dir}/" + t["qrels"].format(
+            split=split
+        )
     return paths
 
 
@@ -77,7 +86,7 @@ def task_paths(task):
 # Corpus
 # ---------------------------------------------------------------------------
 
-MAX_FIG_REFS = 5          # citing paragraphs kept per figure (the caption comes first)
+MAX_FIG_REFS = 5  # citing paragraphs kept per figure (the caption comes first)
 
 
 def iter_items(data):
@@ -95,15 +104,22 @@ def iter_items(data):
         for fig in data["figures"]:
             if not isinstance(fig, dict) or not fig.get("image_id"):
                 continue
-            head = " ".join(p.strip() for p in [fig.get("caption") or "", fig.get("sub_caption") or ""]
-                            if p and p.strip())
+            head = " ".join(
+                p.strip()
+                for p in [fig.get("caption") or "", fig.get("sub_caption") or ""]
+                if p and p.strip()
+            )
             refs = []
             if fig.get("figure_id") is not None:
                 for r in refs_by_figure.get(f"Figure {fig['figure_id']}", []) or []:
                     r = (r or "").strip()
                     if r and r not in refs:
                         refs.append(r)
-            yield str(fig["image_id"]), "\n\n".join([head] + refs[:MAX_FIG_REFS]).strip(), bool(refs)
+            yield (
+                str(fig["image_id"]),
+                "\n\n".join([head] + refs[:MAX_FIG_REFS]).strip(),
+                bool(refs),
+            )
     elif isinstance(data, dict) and isinstance(data.get("paragraphs"), dict):
         for pid, text in data["paragraphs"].items():
             yield str(pid), (text or "").strip(), None
@@ -140,18 +156,25 @@ def read_corpus(sources):
             ids.append(doc_id)
             texts.append(text)
     if not ids:
-        raise SystemExit("[ERROR] No paragraphs or figures found. Check the corpus folders.")
-    print(f"Corpus: {len(ids):,} items from {len(files) - unreadable:,} files ({repeated} repeated ids merged, "
-          f"{unreadable} unreadable files, {sum(1 for t in texts if not t)} with empty text).")
+        raise SystemExit(
+            "[ERROR] No paragraphs or figures found. Check the corpus folders."
+        )
+    print(
+        f"Corpus: {len(ids):,} items from {len(files) - unreadable:,} files ({repeated} repeated ids merged, "
+        f"{unreadable} unreadable files, {sum(1 for t in texts if not t)} with empty text)."
+    )
     if has_refs:
-        print(f"Figures: {sum(has_refs.values()):,}/{len(has_refs):,} have citing paragraphs "
-              f"(caption + up to {MAX_FIG_REFS} each).")
+        print(
+            f"Figures: {sum(has_refs.values()):,}/{len(has_refs):,} have citing paragraphs "
+            f"(caption + up to {MAX_FIG_REFS} each)."
+        )
     return ids, texts
 
 
 # ---------------------------------------------------------------------------
 # Questions, labels, run files
 # ---------------------------------------------------------------------------
+
 
 def load_queries(path):
     """Questions file (a list of {"query_id", "query"}) -> {query_id: question}."""
@@ -174,7 +197,7 @@ def load_qrels(path):
             try:
                 qrels[qid][docid] = int(float(grade))
             except ValueError:
-                continue                      # a header line
+                continue  # a header line
     return dict(qrels)
 
 

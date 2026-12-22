@@ -18,16 +18,25 @@ DEFAULT_MODEL_DIR = ROOT / "model" / "gemma-4-E4B-it"
 class ChatModel:
     """A local chat model on one GPU."""
 
-    def __init__(self, model_path, device="cuda:0", *, max_input_tokens=2048, max_new_tokens=384):
+    def __init__(
+        self, model_path, device="cuda:0", *, max_input_tokens=2048, max_new_tokens=384
+    ):
         self.model_path = Path(model_path).expanduser().resolve()
         self.device = device
         self.max_input_tokens = max_input_tokens
         self.max_new_tokens = max_new_tokens
         self.model = self.processor = None
-        self.provenance = {"model_path": str(self.model_path), "dtype": "bfloat16", "do_sample": False,
-                           "max_input_tokens": max_input_tokens, "max_new_tokens": max_new_tokens}
+        self.provenance = {
+            "model_path": str(self.model_path),
+            "dtype": "bfloat16",
+            "do_sample": False,
+            "max_input_tokens": max_input_tokens,
+            "max_new_tokens": max_new_tokens,
+        }
         prepared = self.model_path / "prepared.json"
-        if prepared.is_file():  # written by rewrite.py --download: pinned id, revision and weight hash
+        if (
+            prepared.is_file()
+        ):  # written by rewrite.py --download: pinned id, revision and weight hash
             self.provenance.update(json.loads(prepared.read_text()))
 
     def load(self):
@@ -44,13 +53,21 @@ class ChatModel:
         free, _ = torch.cuda.mem_get_info(self.device)
         # Refuse rather than squeeze in: other jobs may share this GPU.
         if free < weights + 4 * 1024**3:
-            raise RuntimeError(f"{self.device} has {free / 1024**3:.1f} GB free; the model needs "
-                               f"{weights / 1024**3:.1f} GB plus 4 GB headroom")
-        self.processor = AutoProcessor.from_pretrained(self.model_path, local_files_only=True)
+            raise RuntimeError(
+                f"{self.device} has {free / 1024**3:.1f} GB free; the model needs "
+                f"{weights / 1024**3:.1f} GB plus 4 GB headroom"
+            )
+        self.processor = AutoProcessor.from_pretrained(
+            self.model_path, local_files_only=True
+        )
         self.processor.tokenizer.padding_side = "left"
         self.model = AutoModelForImageTextToText.from_pretrained(
-            self.model_path, local_files_only=True, dtype=torch.bfloat16,
-            device_map={"": self.device}, attn_implementation="sdpa").eval()
+            self.model_path,
+            local_files_only=True,
+            dtype=torch.bfloat16,
+            device_map={"": self.device},
+            attn_implementation="sdpa",
+        ).eval()
 
     def generate(self, conversations):
         """[[{"role", "content"}, ...], ...] -> one dict per conversation with the raw reply."""
@@ -58,13 +75,23 @@ class ChatModel:
 
         self.load()
         inputs = self.processor.apply_chat_template(
-            conversations, tokenize=True, return_dict=True, return_tensors="pt", padding=True,
-            add_generation_prompt=True, enable_thinking=False).to(self.device)
+            conversations,
+            tokenize=True,
+            return_dict=True,
+            return_tensors="pt",
+            padding=True,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        ).to(self.device)
         lengths = inputs["attention_mask"].sum(dim=1).tolist()
         if max(lengths) > self.max_input_tokens:
-            raise ValueError(f"A prompt has {max(lengths)} tokens, over the {self.max_input_tokens} budget")
+            raise ValueError(
+                f"A prompt has {max(lengths)} tokens, over the {self.max_input_tokens} budget"
+            )
         with torch.inference_mode():
-            output = self.model.generate(**inputs, max_new_tokens=self.max_new_tokens, do_sample=False)
+            output = self.model.generate(
+                **inputs, max_new_tokens=self.max_new_tokens, do_sample=False
+            )
         width = inputs["input_ids"].shape[1]
         eos = self.model.generation_config.eos_token_id
         eos = set(eos if isinstance(eos, list) else [eos])
@@ -75,8 +102,13 @@ class ChatModel:
                 row.pop()
             finished = any(t in eos for t in row)
             if finished:  # drop the stop token and any padding after it
-                row = row[:next(i for i, t in enumerate(row) if t in eos)]
-            replies.append({"raw": self.processor.decode(row, skip_special_tokens=True).strip(),
-                            "input_tokens": int(length), "output_tokens": len(row),
-                            "finished": finished})
+                row = row[: next(i for i, t in enumerate(row) if t in eos)]
+            replies.append(
+                {
+                    "raw": self.processor.decode(row, skip_special_tokens=True).strip(),
+                    "input_tokens": int(length),
+                    "output_tokens": len(row),
+                    "finished": finished,
+                }
+            )
         return replies

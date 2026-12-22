@@ -13,8 +13,10 @@ From the repository folder, on a GPU with about 30 GB free:
 ```python
 from figure_retrieval.search import FigureSearcher
 
-searcher = FigureSearcher("/mnt/netstore1_home/aubin.mugisha/figure_retrieval/colqwen_revised_v1_index_int8",
-                          device="cuda:0")
+searcher = FigureSearcher(
+    "/mnt/netstore1_home/aubin.mugisha/figure_retrieval/colqwen_revised_v1_index_int8",
+    device="cuda:0",
+)
 searcher.search("How does accuracy change with model size?", top_k=5)
 ```
 

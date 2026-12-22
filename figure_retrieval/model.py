@@ -32,9 +32,14 @@ def load_colqwen(source, device_map, four_bit=False):
     options = {"torch_dtype": torch.bfloat16, "device_map": device_map}
     if four_bit:
         from transformers import BitsAndBytesConfig
+
         options["quantization_config"] = BitsAndBytesConfig(
-            load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16,
-            bnb_4bit_use_double_quant=True, llm_int8_skip_modules=["custom_text_proj"])
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.bfloat16,
+            bnb_4bit_use_double_quant=True,
+            llm_int8_skip_modules=["custom_text_proj"],
+        )
     model = ColQwen2_5.from_pretrained(source, **options)
     processor = ColQwen2_5_Processor.from_pretrained(source)
     return model, processor
@@ -72,12 +77,16 @@ def describe_adapters(model, label):
     print(f"[ADAPTERS] {label}: model type = {type(model).__name__}")
     config = getattr(model, "peft_config", None)
     if not config:
-        print("  No adapter attached: this is the untrained colqwen2.5-base model, not a retriever.")
+        print(
+            "  No adapter attached: this is the untrained colqwen2.5-base model, not a retriever."
+        )
         return
     for name, c in config.items():
-        print(f"  adapter '{name}': r={getattr(c, 'r', None)}, "
-              f"base_model={getattr(c, 'base_model_name_or_path', None)}, "
-              f"targets={getattr(c, 'target_modules', None)}")
+        print(
+            f"  adapter '{name}': r={getattr(c, 'r', None)}, "
+            f"base_model={getattr(c, 'base_model_name_or_path', None)}, "
+            f"targets={getattr(c, 'target_modules', None)}"
+        )
     try:
         active = getattr(model, "active_adapters", None)
         active = active() if callable(active) else active
@@ -99,7 +108,7 @@ def encode_queries(model, processor, texts, device, batch_size=16):
     """Questions -> (questions, tokens, dim) tensor on the CPU, zero-padded to one length."""
     parts = []
     for i in range(0, len(texts), batch_size):
-        inputs = processor.process_queries(list(texts[i:i + batch_size])).to(device)
+        inputs = processor.process_queries(list(texts[i : i + batch_size])).to(device)
         parts.append(model(**inputs).float().cpu())
     longest = max(p.shape[1] for p in parts)
     return torch.cat([F.pad(p, (0, 0, 0, longest - p.shape[1])) for p in parts], dim=0)
@@ -125,7 +134,7 @@ class RunningTopK:
     def update(self, scores, doc_indices):
         scores = scores.detach().float().cpu()
         ids = torch.as_tensor(doc_indices, dtype=torch.long)
-        if ids.dim() == 1:                       # the same images for every question
+        if ids.dim() == 1:  # the same images for every question
             ids = ids.unsqueeze(0).expand(scores.shape[0], -1)
         all_scores = torch.cat([self.scores, scores], dim=1)
         all_ids = torch.cat([self.ids, ids], dim=1)
@@ -139,6 +148,7 @@ class RunningTopK:
 # ---------------------------------------------------------------------------
 # Several GPUs (torchrun)
 # ---------------------------------------------------------------------------
+
 
 def setup_distributed(timeout_hours=12):
     """

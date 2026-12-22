@@ -24,10 +24,17 @@ def validate_settings(settings, base):
     if not isinstance(settings, dict) or set(settings) != SETTING_KEYS:
         raise ValueError(f"Gemma settings need exactly {sorted(SETTING_KEYS)}")
     settings = dict(settings)
-    if not isinstance(settings["model_path"], str) or not settings["model_path"].strip():
+    if (
+        not isinstance(settings["model_path"], str)
+        or not settings["model_path"].strip()
+    ):
         raise ValueError("model_path must be a local directory")
-    settings["model_path"] = str((Path(base) / Path(settings["model_path"]).expanduser()).resolve())
-    if not isinstance(settings["device"], str) or not re.fullmatch(r"cuda:\d+", settings["device"]):
+    settings["model_path"] = str(
+        (Path(base) / Path(settings["model_path"]).expanduser()).resolve()
+    )
+    if not isinstance(settings["device"], str) or not re.fullmatch(
+        r"cuda:\d+", settings["device"]
+    ):
         raise ValueError("device must be cuda:N")
     for key in ("max_input_tokens", "max_new_tokens"):
         if type(settings[key]) is not int or settings[key] < 1:
@@ -40,10 +47,20 @@ def download(path=DEFAULT_PATH):
     from huggingface_hub import snapshot_download
 
     path = Path(path)
-    snapshot_download(MODEL_ID, revision=REVISION, local_dir=path,
-                      allow_patterns=["*.json", "*.jinja", "*.safetensors"])
-    write_json(path / "prepared.json", {"model": MODEL_ID, "revision": REVISION,
-                                        "weights_sha256": file_hash(path / "model.safetensors")})
+    snapshot_download(
+        MODEL_ID,
+        revision=REVISION,
+        local_dir=path,
+        allow_patterns=["*.json", "*.jinja", "*.safetensors"],
+    )
+    write_json(
+        path / "prepared.json",
+        {
+            "model": MODEL_ID,
+            "revision": REVISION,
+            "weights_sha256": file_hash(path / "model.safetensors"),
+        },
+    )
     print(f"Downloaded {MODEL_ID}@{REVISION[:12]} to {path} (no GPU used)")
 
 
@@ -54,8 +71,13 @@ class GemmaModel:
         self.settings = dict(settings)
         self.model = self.processor = None
         self.load_error = None
-        self.provenance = {"model": MODEL_ID, "revision": REVISION, "settings": self.settings,
-                           "dtype": "bfloat16", "quantized": False}
+        self.provenance = {
+            "model": MODEL_ID,
+            "revision": REVISION,
+            "settings": self.settings,
+            "dtype": "bfloat16",
+            "quantized": False,
+        }
 
     def check_environment(self):
         """The GPU supports bf16 and the downloaded files match the pinned revision."""
@@ -69,7 +91,9 @@ class GemmaModel:
                 raise RuntimeError("Gemma needs a GPU that supports bf16")
         path = Path(self.settings["model_path"])
         if not (path / "prepared.json").is_file():
-            raise FileNotFoundError("Download Gemma first: python -m router.rewrite.gemma --download")
+            raise FileNotFoundError(
+                "Download Gemma first: python -m router.rewrite.gemma --download"
+            )
         prepared = json.loads((path / "prepared.json").read_text())
         if prepared.get("model") != MODEL_ID or prepared.get("revision") != REVISION:
             raise ValueError("The downloaded Gemma does not match the pinned revision")
@@ -90,19 +114,29 @@ class GemmaModel:
             path = Path(self.settings["model_path"])
             free, _ = torch.cuda.mem_get_info(self.settings["device"])
             if free < (path / "model.safetensors").stat().st_size + 2 * 1024**3:
-                raise RuntimeError("Not enough free GPU memory for Gemma plus 2 GB headroom")
+                raise RuntimeError(
+                    "Not enough free GPU memory for Gemma plus 2 GB headroom"
+                )
             self.processor = AutoProcessor.from_pretrained(path, local_files_only=True)
             self.model = Gemma4ForConditionalGeneration.from_pretrained(
-                path, local_files_only=True, dtype=torch.bfloat16,
-                device_map={"": self.settings["device"]}, attn_implementation="sdpa").eval()
-            self.provenance["weights_sha256"] = json.loads((path / "prepared.json").read_text())["weights_sha256"]
+                path,
+                local_files_only=True,
+                dtype=torch.bfloat16,
+                device_map={"": self.settings["device"]},
+                attn_implementation="sdpa",
+            ).eval()
+            self.provenance["weights_sha256"] = json.loads(
+                (path / "prepared.json").read_text()
+            )["weights_sha256"]
         except Exception as error:
             self.load_error = f"{type(error).__name__}: {error}"
             raise
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Download the pinned Gemma without using a GPU.")
+    parser = argparse.ArgumentParser(
+        description="Download the pinned Gemma without using a GPU."
+    )
     parser.add_argument("--download", action="store_true", required=True)
     parser.add_argument("--path", type=Path, default=DEFAULT_PATH)
     download(parser.parse_args(argv).path)

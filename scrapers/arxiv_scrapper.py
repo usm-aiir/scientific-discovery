@@ -106,7 +106,15 @@ SHORT_FRAGMENT_MAX_WORDS = 6
 # Characters that genuinely end a sentence/clause-thought when they are the
 # LAST substantive character. Includes normal terminal punctuation plus the
 # proof/QED marks papers use to close an argument.
-SENTENCE_END_CHARS = {".", "!", "?", "\u220e", "\u25a1", "\u25a0", "\u25fb"}  # . ! ? ∎ □ ■ ◻
+SENTENCE_END_CHARS = {
+    ".",
+    "!",
+    "?",
+    "\u220e",
+    "\u25a1",
+    "\u25a0",
+    "\u25fb",
+}  # . ! ? ∎ □ ■ ◻
 
 # Trailing "wrapper" characters to peel off before checking for a real
 # sentence-ending character underneath -- e.g. a quote or closing math
@@ -131,6 +139,7 @@ log = logging.getLogger(__name__)
 # Networking helpers
 # ---------------------------------------------------------------------------
 
+
 def fetch_soup(url: str) -> Optional[Tuple[BeautifulSoup, int]]:
     """
     Download *url* and return (BeautifulSoup parse tree, raw HTML size in
@@ -154,10 +163,18 @@ def fetch_soup(url: str) -> Optional[Tuple[BeautifulSoup, int]]:
             if status == 404:
                 log.debug("404 - paper does not exist: %s", url)
                 return None  # not a transient error; stop retrying
-            log.warning("HTTP %s on attempt %d/%d for %s", status, attempt, MAX_RETRIES, url)
+            log.warning(
+                "HTTP %s on attempt %d/%d for %s", status, attempt, MAX_RETRIES, url
+            )
 
         except requests.exceptions.RequestException as exc:
-            log.warning("Request error on attempt %d/%d for %s: %s", attempt, MAX_RETRIES, url, exc)
+            log.warning(
+                "Request error on attempt %d/%d for %s: %s",
+                attempt,
+                MAX_RETRIES,
+                url,
+                exc,
+            )
 
         if attempt < MAX_RETRIES:
             time.sleep(RETRY_BACKOFF_SECONDS)
@@ -169,6 +186,7 @@ def fetch_soup(url: str) -> Optional[Tuple[BeautifulSoup, int]]:
 # ---------------------------------------------------------------------------
 # Low-level text / math extraction helpers
 # ---------------------------------------------------------------------------
+
 
 def extract_text_with_math(element) -> str:
     """Depth-first text extraction that renders <math alttext="..."> as $...$
@@ -192,7 +210,9 @@ def _outer_caption(tag: Tag) -> str:
     """Grab the direct <figcaption class="ltx_caption"> of a <figure>-like tag
     (used for both figures and tables -- ar5iv marks both the same way)."""
     for child in tag.children:
-        if getattr(child, "name", None) == "figcaption" and "ltx_caption" in child.get("class", []):
+        if getattr(child, "name", None) == "figcaption" and "ltx_caption" in child.get(
+            "class", []
+        ):
             raw = extract_text_with_math(child)
             return " ".join(raw.split())
     return ""
@@ -211,6 +231,7 @@ def split_subcaptions(caption: str) -> List[Tuple[str, str]]:
 # ---------------------------------------------------------------------------
 # Title / abstract
 # ---------------------------------------------------------------------------
+
 
 def parse_title_abstract(soup: BeautifulSoup) -> Tuple[str, str]:
     """Extract the paper title and abstract text. Either value is an empty
@@ -234,6 +255,7 @@ def parse_title_abstract(soup: BeautifulSoup) -> Tuple[str, str]:
 # Figures
 # ---------------------------------------------------------------------------
 
+
 def _find_real_img(tag: Tag) -> Optional[Tag]:
     """Return the first <img> inside *tag* that has a non-empty src, or None.
 
@@ -252,7 +274,8 @@ def _top_level_image_figures(soup: BeautifulSoup) -> List[Tag]:
     image. Shared by parse_figures and parse_figure_references so both see
     the exact same set of figures (and the same fallback numbering)."""
     return [
-        fig for fig in soup.find_all("figure", class_="ltx_figure")
+        fig
+        for fig in soup.find_all("figure", class_="ltx_figure")
         if "ltx_figure_panel" not in fig.get("class", [])
         and _find_real_img(fig) is not None
     ]
@@ -288,7 +311,7 @@ def parse_figures(soup: BeautifulSoup, paper_url: str) -> List[dict]:
                 if sub_parts:
                     while len(sub_parts) < len(panels):
                         sub_parts.append(("", ""))
-                    sub_parts = sub_parts[:len(panels)]
+                    sub_parts = sub_parts[: len(panels)]
                     panel_captions = [text for _, text in sub_parts]
                     panel_sub_ids = [
                         letter if letter else chr(ord("a") + i)
@@ -301,29 +324,39 @@ def parse_figures(soup: BeautifulSoup, paper_url: str) -> List[dict]:
                 panel_sub_ids = []
                 for sub in panel_captions:
                     sub_match = re.search(r"\(([a-z])\)", sub, re.IGNORECASE)
-                    panel_sub_ids.append(sub_match.group(1).lower() if sub_match else None)
+                    panel_sub_ids.append(
+                        sub_match.group(1).lower() if sub_match else None
+                    )
 
             for idx, panel in enumerate(panels):
                 img_tag = _find_real_img(panel)
                 if img_tag is None:
                     # Text box / pseudo-code / empty panel -- not a figure.
                     continue
-                rows.append({
-                    "figure_id": fig_id,
-                    "sub_id": panel_sub_ids[idx] if idx < len(panel_sub_ids) else None,
-                    "source": _resolve_image_url(img_tag["src"], paper_url),
-                    "caption": outer_caption,
-                    "sub_caption": panel_captions[idx] if idx < len(panel_captions) else "",
-                })
+                rows.append(
+                    {
+                        "figure_id": fig_id,
+                        "sub_id": panel_sub_ids[idx]
+                        if idx < len(panel_sub_ids)
+                        else None,
+                        "source": _resolve_image_url(img_tag["src"], paper_url),
+                        "caption": outer_caption,
+                        "sub_caption": panel_captions[idx]
+                        if idx < len(panel_captions)
+                        else "",
+                    }
+                )
         else:
             img_tag = _find_real_img(fig)  # guaranteed non-None by the filter
-            rows.append({
-                "figure_id": fig_id,
-                "sub_id": None,
-                "source": _resolve_image_url(img_tag["src"], paper_url),
-                "caption": outer_caption,
-                "sub_caption": None,
-            })
+            rows.append(
+                {
+                    "figure_id": fig_id,
+                    "sub_id": None,
+                    "source": _resolve_image_url(img_tag["src"], paper_url),
+                    "caption": outer_caption,
+                    "sub_caption": None,
+                }
+            )
 
     return rows
 
@@ -331,6 +364,7 @@ def parse_figures(soup: BeautifulSoup, paper_url: str) -> List[dict]:
 # ---------------------------------------------------------------------------
 # Tables
 # ---------------------------------------------------------------------------
+
 
 def _extract_table_rows(table_tag: Tag) -> List[List[str]]:
     """Turn an HTML <table> into a list of rows, each a list of cell texts
@@ -360,7 +394,8 @@ def parse_tables(soup: BeautifulSoup, paper_url: str) -> List[dict]:
     sequential_idx = 0
 
     top_level_tables = [
-        tbl for tbl in soup.find_all("figure", class_="ltx_table")
+        tbl
+        for tbl in soup.find_all("figure", class_="ltx_table")
         if "ltx_table_panel" not in tbl.get("class", [])
     ]
 
@@ -383,7 +418,7 @@ def parse_tables(soup: BeautifulSoup, paper_url: str) -> List[dict]:
                 if sub_parts:
                     while len(sub_parts) < len(panels):
                         sub_parts.append(("", ""))
-                    sub_parts = sub_parts[:len(panels)]
+                    sub_parts = sub_parts[: len(panels)]
                     panel_captions = [text for _, text in sub_parts]
                     panel_sub_ids = [
                         letter if letter else chr(ord("a") + i)
@@ -396,18 +431,26 @@ def parse_tables(soup: BeautifulSoup, paper_url: str) -> List[dict]:
                 panel_sub_ids = []
                 for sub in panel_captions:
                     sub_match = re.search(r"\(([a-z])\)", sub, re.IGNORECASE)
-                    panel_sub_ids.append(sub_match.group(1).lower() if sub_match else None)
+                    panel_sub_ids.append(
+                        sub_match.group(1).lower() if sub_match else None
+                    )
 
             for idx, panel in enumerate(panels):
                 inner_table = panel.find("table")
                 table_rows = _extract_table_rows(inner_table) if inner_table else []
-                rows_out.append({
-                    "table_id": table_id,
-                    "sub_id": panel_sub_ids[idx] if idx < len(panel_sub_ids) else None,
-                    "rows": table_rows,
-                    "caption": outer_caption,
-                    "sub_caption": panel_captions[idx] if idx < len(panel_captions) else "",
-                })
+                rows_out.append(
+                    {
+                        "table_id": table_id,
+                        "sub_id": panel_sub_ids[idx]
+                        if idx < len(panel_sub_ids)
+                        else None,
+                        "rows": table_rows,
+                        "caption": outer_caption,
+                        "sub_caption": panel_captions[idx]
+                        if idx < len(panel_captions)
+                        else "",
+                    }
+                )
             continue
 
         sibling_tables = tbl.find_all("table")
@@ -415,22 +458,26 @@ def parse_tables(soup: BeautifulSoup, paper_url: str) -> List[dict]:
             # Multiple <table> elements sharing one caption -- treat as
             # lettered sub-tables (a), (b), ... in document order.
             for idx, inner_table in enumerate(sibling_tables):
-                rows_out.append({
-                    "table_id": table_id,
-                    "sub_id": chr(ord("a") + idx),
-                    "rows": _extract_table_rows(inner_table),
-                    "caption": outer_caption,
-                    "sub_caption": "",
-                })
+                rows_out.append(
+                    {
+                        "table_id": table_id,
+                        "sub_id": chr(ord("a") + idx),
+                        "rows": _extract_table_rows(inner_table),
+                        "caption": outer_caption,
+                        "sub_caption": "",
+                    }
+                )
         else:
             inner_table = sibling_tables[0] if sibling_tables else None
-            rows_out.append({
-                "table_id": table_id,
-                "sub_id": None,
-                "rows": _extract_table_rows(inner_table) if inner_table else [],
-                "caption": outer_caption,
-                "sub_caption": None,
-            })
+            rows_out.append(
+                {
+                    "table_id": table_id,
+                    "sub_id": None,
+                    "rows": _extract_table_rows(inner_table) if inner_table else [],
+                    "caption": outer_caption,
+                    "sub_caption": None,
+                }
+            )
 
     return rows_out
 
@@ -438,6 +485,7 @@ def parse_tables(soup: BeautifulSoup, paper_url: str) -> List[dict]:
 # ---------------------------------------------------------------------------
 # Cross-references ("where is Figure N / Table N discussed")
 # ---------------------------------------------------------------------------
+
 
 def _body_paragraph_texts(soup: BeautifulSoup) -> List[str]:
     """All ltx_p paragraph texts that live in the paper body -- i.e. NOT
@@ -496,7 +544,8 @@ def parse_figure_references(soup: BeautifulSoup) -> dict:
 
 def parse_table_references(soup: BeautifulSoup) -> dict:
     top_level_tables = [
-        tbl for tbl in soup.find_all("figure", class_="ltx_table")
+        tbl
+        for tbl in soup.find_all("figure", class_="ltx_table")
         if "ltx_table_panel" not in tbl.get("class", [])
     ]
     table_ids: List[int] = []
@@ -513,6 +562,7 @@ def parse_table_references(soup: BeautifulSoup) -> dict:
 # Categories (via the arXiv API, since ar5iv HTML doesn't carry them)
 # ---------------------------------------------------------------------------
 
+
 def parse_categories(soup: BeautifulSoup, paper_id: str) -> List[str]:
     """Extract arXiv subject categories by cross-referencing the official
     arXiv API (categories aren't present in the ar5iv HTML body)."""
@@ -524,7 +574,9 @@ def parse_categories(soup: BeautifulSoup, paper_id: str) -> List[str]:
 
         if api_resp.status_code == 200:
             root = ET.fromstring(api_resp.content)
-            for category_tag in root.findall(".//{http://www.w3.org/2005/Atom}category"):
+            for category_tag in root.findall(
+                ".//{http://www.w3.org/2005/Atom}category"
+            ):
                 term = category_tag.get("term")
                 if term and "." in term and term not in categories:
                     categories.append(term)
@@ -537,6 +589,7 @@ def parse_categories(soup: BeautifulSoup, paper_id: str) -> List[str]:
 # ---------------------------------------------------------------------------
 # Paragraphs (with incomplete-fragment merging)
 # ---------------------------------------------------------------------------
+
 
 def _is_incomplete_fragment(text: str) -> bool:
     """
@@ -648,6 +701,7 @@ def extract_paragraphs(soup: BeautifulSoup) -> List[str]:
 # Per-paper processing
 # ---------------------------------------------------------------------------
 
+
 def _guess_image_extension(url: str) -> str:
     """Best-effort file extension from the image URL; falls back to .png."""
     suffix = Path(url.split("?")[0]).suffix
@@ -664,9 +718,21 @@ def download_image(url: str, dest_path: Path) -> bool:
             return True
         except requests.exceptions.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else "?"
-            log.warning("HTTP %s downloading image (attempt %d/%d): %s", status, attempt, MAX_RETRIES, url)
+            log.warning(
+                "HTTP %s downloading image (attempt %d/%d): %s",
+                status,
+                attempt,
+                MAX_RETRIES,
+                url,
+            )
         except requests.exceptions.RequestException as exc:
-            log.warning("Error downloading image (attempt %d/%d) %s: %s", attempt, MAX_RETRIES, url, exc)
+            log.warning(
+                "Error downloading image (attempt %d/%d) %s: %s",
+                attempt,
+                MAX_RETRIES,
+                url,
+                exc,
+            )
         if attempt < MAX_RETRIES:
             time.sleep(RETRY_BACKOFF_SECONDS)
     log.error("Giving up downloading image after %d attempts: %s", MAX_RETRIES, url)
@@ -751,7 +817,9 @@ def process_paper(
         log.info(
             "  \u2717 Skipping %s - HTML is only %d bytes (< %d byte minimum), "
             "looks like a stub/placeholder page.",
-            full_id, html_size, MIN_HTML_SIZE_BYTES,
+            full_id,
+            html_size,
+            MIN_HTML_SIZE_BYTES,
         )
         return True
 
@@ -797,25 +865,48 @@ def process_paper(
     figures_path = dirs["figures"] / f"{full_id}.json"
     with open(figures_path, "w", encoding="utf-8") as fh:
         json.dump(
-            {"paper_id": full_id, "figures": figures, "figure_references": figure_references},
-            fh, indent=2, ensure_ascii=False,
+            {
+                "paper_id": full_id,
+                "figures": figures,
+                "figure_references": figure_references,
+            },
+            fh,
+            indent=2,
+            ensure_ascii=False,
         )
-    log.info("  \u2713 Figures JSON saved to: %s (%d image(s) downloaded)", figures_path, downloaded)
+    log.info(
+        "  \u2713 Figures JSON saved to: %s (%d image(s) downloaded)",
+        figures_path,
+        downloaded,
+    )
 
     # ------------------------------------------------------------------ tables
     tables_path = dirs["tables"] / f"{full_id}.json"
     with open(tables_path, "w", encoding="utf-8") as fh:
         json.dump(
-            {"paper_id": full_id, "tables": tables, "table_references": table_references},
-            fh, indent=2, ensure_ascii=False,
+            {
+                "paper_id": full_id,
+                "tables": tables,
+                "table_references": table_references,
+            },
+            fh,
+            indent=2,
+            ensure_ascii=False,
         )
     log.info("  \u2713 Tables JSON saved to: %s", tables_path)
 
     # ------------------------------------------------------------------ paragraphs
     paragraphs_path = dirs["paragraphs"] / f"{full_id}.json"
-    paragraphs_dict = {f"{full_id}_{i}": text for i, text in enumerate(paragraphs, start=1)}
+    paragraphs_dict = {
+        f"{full_id}_{i}": text for i, text in enumerate(paragraphs, start=1)
+    }
     with open(paragraphs_path, "w", encoding="utf-8") as fh:
-        json.dump({"paper_id": full_id, "paragraphs": paragraphs_dict}, fh, indent=2, ensure_ascii=False)
+        json.dump(
+            {"paper_id": full_id, "paragraphs": paragraphs_dict},
+            fh,
+            indent=2,
+            ensure_ascii=False,
+        )
     log.info("  \u2713 Paragraphs JSON saved to: %s", paragraphs_path)
 
     # ------------------------------------------------------------------ metadata
@@ -837,7 +928,10 @@ def process_paper(
 
     log.info(
         "    %d paragraphs, %d figures, %d tables, %d categories",
-        len(paragraphs), len(figures), len(tables), len(categories),
+        len(paragraphs),
+        len(figures),
+        len(tables),
+        len(categories),
     )
 
     return True
@@ -846,6 +940,7 @@ def process_paper(
 # ---------------------------------------------------------------------------
 # Batch scraping
 # ---------------------------------------------------------------------------
+
 
 def scrape_month(
     year: str,
@@ -859,7 +954,13 @@ def scrape_month(
     Iterate over arXiv paper IDs for a given *year*/*month* and scrape each
     one until a 404 is returned (no more papers exist for that month).
     """
-    log.info("=== Scraping %s/%s (starting at %s.%05d) ===", year, month, year + month, start_id)
+    log.info(
+        "=== Scraping %s/%s (starting at %s.%05d) ===",
+        year,
+        month,
+        year + month,
+        start_id,
+    )
     processed = 0
 
     for numeric_id in range(start_id, 100_000):
@@ -867,7 +968,12 @@ def scrape_month(
         found = process_paper(paper_id, year, month, output_dir)
 
         if not found:
-            log.info("No paper found for id %s - assuming end of %s/%s.", paper_id, year, month)
+            log.info(
+                "No paper found for id %s - assuming end of %s/%s.",
+                paper_id,
+                year,
+                month,
+            )
             break
 
         processed += 1
@@ -890,12 +996,15 @@ def scrape_range(
     """Scrape every (year, month) combination in years x months."""
     for year in years:
         for month in months:
-            scrape_month(year, month, output_dir, max_papers=max_papers_per_month, delay=delay)
+            scrape_month(
+                year, month, output_dir, max_papers=max_papers_per_month, delay=delay
+            )
 
 
 # ---------------------------------------------------------------------------
 # CLI entry point
 # ---------------------------------------------------------------------------
+
 
 def normalize_year(year: str) -> str:
     """arXiv IDs use a 2-digit year (YYMM.NNNNN). Accept either "25" or
@@ -906,7 +1015,9 @@ def normalize_year(year: str) -> str:
         return year
     if len(year) == 4 and year.isdigit():
         return year[2:]
-    raise ValueError(f"Year must be 2 digits (e.g. '25') or 4 digits (e.g. '2025'), got {year!r}")
+    raise ValueError(
+        f"Year must be 2 digits (e.g. '25') or 4 digits (e.g. '2025'), got {year!r}"
+    )
 
 
 def normalize_month(month: str) -> str:
@@ -920,26 +1031,34 @@ def normalize_month(month: str) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Scrape ALL arXiv papers for a given year/month: figures, "
-                     "tables, and paragraphs, kept separate, with captions and "
-                     "cross-references preserved."
+        "tables, and paragraphs, kept separate, with captions and "
+        "cross-references preserved."
     )
     parser.add_argument("year", help="Year, 2-digit (24) or 4-digit (2024) - both work")
     parser.add_argument("month", help="Month, 1-2 digits (8 or 08) - both work")
     parser.add_argument(
-        "--max_papers", type=int, default=None,
+        "--max_papers",
+        type=int,
+        default=None,
         help="Maximum number of papers to scrape (for testing)",
     )
     parser.add_argument(
-        "--start_id", type=int, default=1,
+        "--start_id",
+        type=int,
+        default=1,
         help="Starting paper ID (default: 1, useful for resuming)",
     )
     parser.add_argument(
-        "--output_dir", type=str, default=None,
+        "--output_dir",
+        type=str,
+        default=None,
         help="Directory to save .json/.html files into "
-             "(default: '<year>_<month>', e.g. '2025_04')",
+        "(default: '<year>_<month>', e.g. '2025_04')",
     )
     parser.add_argument(
-        "--delay", type=float, default=REQUEST_DELAY_SECONDS,
+        "--delay",
+        type=float,
+        default=REQUEST_DELAY_SECONDS,
         help=f"Seconds to sleep between papers (default: {REQUEST_DELAY_SECONDS})",
     )
     args = parser.parse_args()
@@ -951,7 +1070,7 @@ def main() -> None:
     # normalized) values so e.g. `2025 4` and `25 04` both land in `25_04`.
     output_dir = Path(args.output_dir) if args.output_dir else Path(f"{year}_{month}")
 
-    print(f"\U0001F4DA Scraping ALL papers from {year}/{month}...")
+    print(f"\U0001f4da Scraping ALL papers from {year}/{month}...")
     print(f"   Output directory: {output_dir}")
     print(f"   Starting at paper {args.start_id:05d}")
     if args.max_papers:
@@ -967,7 +1086,9 @@ def main() -> None:
         delay=args.delay,
     )
 
-    print(f"\n\u2705 Done! Check {output_dir}/ for {year}{month}.*.json and .html files")
+    print(
+        f"\n\u2705 Done! Check {output_dir}/ for {year}{month}.*.json and .html files"
+    )
 
 
 if __name__ == "__main__":

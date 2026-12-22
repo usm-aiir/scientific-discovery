@@ -31,7 +31,9 @@ def cache_folder(cache_dir, model_name, corpus_name, precision):
 
 def model_label(model_dir):
     """A trained model's cache label: its path and save time, so a retrained model never reuses old vectors."""
-    stamp = int(max(f.stat().st_mtime for f in Path(model_dir).rglob("*") if f.is_file()))
+    stamp = int(
+        max(f.stat().st_mtime for f in Path(model_dir).rglob("*") if f.is_file())
+    )
     return f"{model_dir}@{stamp}"
 
 
@@ -47,8 +49,13 @@ def encode_corpus_chunked(encode_docs, texts, ids, folder, chunk_size, batch_siz
     meta_file, ids_file = folder / "meta.json", folder / "ids.npy"
     meta = {"n": len(ids), "chunk_size": chunk_size}
     if meta_file.exists() and ids_file.exists():
-        if json.loads(meta_file.read_text()) != meta or np.load(ids_file).tolist() != ids:
-            print(f"[WARN] The cache in {folder} is for a different corpus; encoding again.")
+        if (
+            json.loads(meta_file.read_text()) != meta
+            or np.load(ids_file).tolist() != ids
+        ):
+            print(
+                f"[WARN] The cache in {folder} is for a different corpus; encoding again."
+            )
             for f in folder.glob("chunk_*.npy"):
                 f.unlink()
             meta_file.unlink()
@@ -65,11 +72,16 @@ def encode_corpus_chunked(encode_docs, texts, ids, folder, chunk_size, batch_siz
             continue
         start, end = c * chunk_size, min((c + 1) * chunk_size, len(texts))
         print(f"Encoding chunk {c + 1}/{n_chunks} (items {start:,}-{end - 1:,})")
-        emb = encode_docs(texts[start:end], batch_size=batch_size, show_progress_bar=True,
-                          convert_to_numpy=True, normalize_embeddings=True)
+        emb = encode_docs(
+            texts[start:end],
+            batch_size=batch_size,
+            show_progress_bar=True,
+            convert_to_numpy=True,
+            normalize_embeddings=True,
+        )
         tmp = folder / f"chunk_{c:05d}.tmp.npy"
         np.save(tmp, emb.astype(np.float16))
-        tmp.rename(f)                       # only a complete chunk gets its final name
+        tmp.rename(f)  # only a complete chunk gets its final name
     return files
 
 
@@ -84,7 +96,9 @@ def chunked_search(q_emb, chunk_files, top_k, device, query_block=512):
         chunk = torch.from_numpy(np.load(f)).to(device=device, dtype=torch.float32)
         new_s, new_i = [], []
         for b in range(0, n_q, query_block):
-            s, i = (q_all[b:b + query_block] @ chunk.T).topk(min(top_k, chunk.shape[0]), dim=1)
+            s, i = (q_all[b : b + query_block] @ chunk.T).topk(
+                min(top_k, chunk.shape[0]), dim=1
+            )
             new_s.append(s)
             new_i.append(i + offset)
         all_s = torch.cat([best_s, torch.cat(new_s)], dim=1)
@@ -114,22 +128,34 @@ def full_rank(model_path, label, ids, texts, queries, args, device):
     encode_query = getattr(model, "encode_query", model.encode)
     encode_docs = getattr(model, "encode_document", model.encode)
 
-    folder = cache_folder(args.cache_dir, label, f"{args.task}_len{args.max_seq_length}", precision)
+    folder = cache_folder(
+        args.cache_dir, label, f"{args.task}_len{args.max_seq_length}", precision
+    )
     print(f"Encoding the full corpus ({len(ids):,} items) -> {folder}")
-    chunk_files = encode_corpus_chunked(encode_docs, texts, ids, folder, args.chunk_size, args.encode_batch_size)
+    chunk_files = encode_corpus_chunked(
+        encode_docs, texts, ids, folder, args.chunk_size, args.encode_batch_size
+    )
 
     qids = list(queries)
-    q_emb = encode_query([queries[q] for q in qids], batch_size=args.encode_batch_size,
-                         convert_to_numpy=True, normalize_embeddings=True, show_progress_bar=True)
+    q_emb = encode_query(
+        [queries[q] for q in qids],
+        batch_size=args.encode_batch_size,
+        convert_to_numpy=True,
+        normalize_embeddings=True,
+        show_progress_bar=True,
+    )
     scores, idx = chunked_search(q_emb, chunk_files, args.top_k, device)
     del model
     free_gpu()
-    return {qid: [(ids[i], float(s)) for s, i in zip(scores[r].tolist(), idx[r].tolist())]
-            for r, qid in enumerate(qids)}
+    return {
+        qid: [(ids[i], float(s)) for s, i in zip(scores[r].tolist(), idx[r].tolist())]
+        for r, qid in enumerate(qids)
+    }
 
 
 def free_gpu():
     import gc
+
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
@@ -138,6 +164,7 @@ def free_gpu():
 # ---------------------------------------------------------------------------
 # Scores
 # ---------------------------------------------------------------------------
+
 
 def dcg(gains):
     """Linear gains: a grade-2 document counts twice as much as a grade-1 one."""
@@ -166,7 +193,9 @@ def evaluate_run(run, qrels, k=10, p_k=5, rel_threshold=1):
         ndcg = dcg([labels.get(d, 0) for d in ranked[:k]]) / ideal if ideal > 0 else 0.0
         rows[f"ndcg@{k}"].append(ndcg)
         per_query[qid] = ndcg
-        rows["mrr"].append(next((1 / (i + 1) for i, d in enumerate(ranked) if d in relevant), 0.0))
+        rows["mrr"].append(
+            next((1 / (i + 1) for i, d in enumerate(ranked) if d in relevant), 0.0)
+        )
         rows[f"recall@{k}"].append(len(set(ranked[:k]) & relevant) / len(relevant))
         rows["recall@100"].append(len(set(ranked[:100]) & relevant) / len(relevant))
         rows[f"p@{p_k}"].append(len(set(ranked[:p_k]) & relevant) / p_k)

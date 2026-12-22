@@ -49,19 +49,31 @@ def load_truth(judge_set):
     truth, types, failed = {}, {}, 0
     for line in (judge_set / "packages.jsonl").open(encoding="utf-8"):
         record = json.loads(line)
-        failed += sum(result.get("status") != "complete" for result in record["package"]["modalities"].values())
+        failed += sum(
+            result.get("status") != "complete"
+            for result in record["package"]["modalities"].values()
+        )
         qid, qtype = record["query_id"], record["question_type"]
         types[qid] = qtype
-        graded = {key: int(grade >= 1) for key, grade in record["grades"].items() if grade is not None}
+        graded = {
+            key: int(grade >= 1)
+            for key, grade in record["grades"].items()
+            if grade is not None
+        }
         extended = dict(graded)
         for key, grade in record["grades"].items():
             modality, item_id = key.split(":", 1)
-            if (grade is None and modality in record["labeled_modalities"]
-                    and paper(item_id) not in papers[(qtype, qid, modality)]):
+            if (
+                grade is None
+                and modality in record["labeled_modalities"]
+                and paper(item_id) not in papers[(qtype, qid, modality)]
+            ):
                 extended[key] = 0
         truth[qid] = {"graded": graded, "+other-paper": extended}
     if failed:
-        raise SystemExit(f"{failed} source searches in the judge set did not complete; rebuild it before scoring")
+        raise SystemExit(
+            f"{failed} source searches in the judge set did not complete; rebuild it before scoring"
+        )
     return truth, types
 
 
@@ -87,16 +99,22 @@ def at_recall(pairs, target=RECALL_TARGET):
     for kept, (score, label) in enumerate(sorted(pairs, key=lambda p: -p[0]), 1):
         hits += label
         if hits >= target * positives:
-            return {"threshold": score, "precision": hits / kept, "recall": hits / positives,
-                    "kept": kept / len(pairs)}
+            return {
+                "threshold": score,
+                "precision": hits / kept,
+                "recall": hits / positives,
+                "kept": kept / len(pairs),
+            }
 
 
 def threshold_metrics(pairs, threshold):
     kept = [label for score, label in pairs if score >= threshold]
     positives = sum(label for _, label in pairs)
-    return {"precision": sum(kept) / len(kept) if kept else None,
-            "recall": sum(kept) / positives if positives else None,
-            "kept": len(kept) / len(pairs) if pairs else None}
+    return {
+        "precision": sum(kept) / len(kept) if kept else None,
+        "recall": sum(kept) / positives if positives else None,
+        "kept": len(kept) / len(pairs) if pairs else None,
+    }
 
 
 def load_scores(run):
@@ -105,19 +123,31 @@ def load_scores(run):
     if (run / "scores.jsonl").exists():
         for line in (run / "scores.jsonl").open(encoding="utf-8"):
             record = json.loads(line)
-            scores[record["query_id"]] = {key: value["p_yes"] for key, value in record["scores"].items()}
+            scores[record["query_id"]] = {
+                key: value["p_yes"] for key, value in record["scores"].items()
+            }
         return scores
     for line in (run / "selected.jsonl").open(encoding="utf-8"):
         record = json.loads(line)
-        items = {f"{e['modality']}:{e['item_id']}": e["p_yes"] for e in record["evidence"] + record["rejected"]}
-        items.update({f"{e['modality']}:{e['item_id']}": -1.0 for e in record["judge_errors"]})
+        items = {
+            f"{e['modality']}:{e['item_id']}": e["p_yes"]
+            for e in record["evidence"] + record["rejected"]
+        }
+        items.update(
+            {f"{e['modality']}:{e['item_id']}": -1.0 for e in record["judge_errors"]}
+        )
         scores[record["query_id"]] = items
     return scores
 
 
 def score_run(run, truth, types, thresholds=THRESHOLDS):
     scores = load_scores(run)
-    metrics = {"run": str(run), "questions": len(scores), "thresholds": list(thresholds), "views": {}}
+    metrics = {
+        "run": str(run),
+        "questions": len(scores),
+        "thresholds": list(thresholds),
+        "views": {},
+    }
     for view in VIEWS:
         by_modality = defaultdict(list)
         question_pairs = []
@@ -133,19 +163,32 @@ def score_run(run, truth, types, thresholds=THRESHOLDS):
         for modality, pairs in sorted(by_modality.items()):
             positives = sum(label for _, label in pairs)
             view_metrics[modality] = {
-                "items": len(pairs), "relevant": positives,
+                "items": len(pairs),
+                "relevant": positives,
                 "keep_all_precision": positives / len(pairs),
                 "average_precision": average_precision(pairs),
                 "at_recall_target": at_recall(pairs),
-                "thresholds": {str(t): threshold_metrics(pairs, t) for t in thresholds}}
+                "thresholds": {str(t): threshold_metrics(pairs, t) for t in thresholds},
+            }
         with_relevant = [p for p in question_pairs if any(label for _, label in p)]
         without = [p for p in question_pairs if not any(label for _, label in p)]
         view_metrics["questions"] = {
-            "with_relevant": len(with_relevant), "without_relevant": len(without),
-            "thresholds": {str(t): {
-                "kept_a_relevant": sum(any(s >= t and l for s, l in p) for p in with_relevant) / max(len(with_relevant), 1),
-                "kept_nothing_when_none": sum(all(s < t for s, _ in p) for p in without) / max(len(without), 1)}
-                for t in thresholds}}
+            "with_relevant": len(with_relevant),
+            "without_relevant": len(without),
+            "thresholds": {
+                str(t): {
+                    "kept_a_relevant": sum(
+                        any(s >= t and l for s, l in p) for p in with_relevant
+                    )
+                    / max(len(with_relevant), 1),
+                    "kept_nothing_when_none": sum(
+                        all(s < t for s, _ in p) for p in without
+                    )
+                    / max(len(without), 1),
+                }
+                for t in thresholds
+            },
+        }
         metrics["views"][view] = view_metrics
     return metrics
 
@@ -158,34 +201,53 @@ def print_metrics(metrics):
     thresholds = metrics["thresholds"]
     print(f"\n=== {metrics['run']}  ({metrics['questions']} questions)")
     for view, view_metrics in metrics["views"].items():
-        print(f"\n[{view}]  modality  items  rel  keep-all-P   AP    | " +
-              " | ".join(f"t={t:g}: P / R / kept" for t in thresholds))
+        print(
+            f"\n[{view}]  modality  items  rel  keep-all-P   AP    | "
+            + " | ".join(f"t={t:g}: P / R / kept" for t in thresholds)
+        )
         for modality, m in view_metrics.items():
             if modality == "questions":
                 continue
-            cells = " | ".join(" / ".join(fmt(m["thresholds"][str(t)][k]) for k in ("precision", "recall", "kept"))
-                               for t in thresholds)
-            print(f"  {modality:>8} {m['items']:6d} {m['relevant']:5d}    {fmt(m['keep_all_precision'])}   "
-                  f"{fmt(m['average_precision'])} | {cells}")
+            cells = " | ".join(
+                " / ".join(
+                    fmt(m["thresholds"][str(t)][k])
+                    for k in ("precision", "recall", "kept")
+                )
+                for t in thresholds
+            )
+            print(
+                f"  {modality:>8} {m['items']:6d} {m['relevant']:5d}    {fmt(m['keep_all_precision'])}   "
+                f"{fmt(m['average_precision'])} | {cells}"
+            )
             r = m["at_recall_target"]
             if r:
-                print(f"  {'':>8} at recall >= {RECALL_TARGET}: threshold {r['threshold']:.4f}, "
-                      f"precision {r['precision']:.3f}, kept {r['kept']:.3f}")
+                print(
+                    f"  {'':>8} at recall >= {RECALL_TARGET}: threshold {r['threshold']:.4f}, "
+                    f"precision {r['precision']:.3f}, kept {r['kept']:.3f}"
+                )
         q = view_metrics["questions"]
-        print(f"  questions: {q['with_relevant']} with a relevant item, {q['without_relevant']} without")
+        print(
+            f"  questions: {q['with_relevant']} with a relevant item, {q['without_relevant']} without"
+        )
         for t in thresholds:
             r = q["thresholds"][str(t)]
-            print(f"    t={t:g}: kept a relevant item {fmt(r['kept_a_relevant'])}, "
-                  f"kept nothing when none relevant {fmt(r['kept_nothing_when_none'])}")
+            print(
+                f"    t={t:g}: kept a relevant item {fmt(r['kept_a_relevant'])}, "
+                f"kept nothing when none relevant {fmt(r['kept_nothing_when_none'])}"
+            )
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--judge-set", type=Path, required=True)
     parser.add_argument("--runs", type=Path, nargs="+", required=True)
     parser.add_argument("--keep-threshold", type=float, help="Also report this cutoff")
     args = parser.parse_args(argv)
-    thresholds = THRESHOLDS + ((args.keep_threshold,) if args.keep_threshold is not None else ())
+    thresholds = THRESHOLDS + (
+        (args.keep_threshold,) if args.keep_threshold is not None else ()
+    )
     truth, types = load_truth(args.judge_set)
     for run in args.runs:
         metrics = score_run(run, truth, types, thresholds)

@@ -1,32 +1,64 @@
 """What the answer model is shown, and how its answer is cleaned and checked, without the model.
 
-    python -m pytest generation/tests/test_generate_answer.py
+python -m pytest generation/tests/test_generate_answer.py
 """
+
 import json
 
-from generation.generate_answer import build_messages, check_citations, read_selected, remove_citation_list
+from generation.generate_answer import (
+    build_messages,
+    check_citations,
+    read_selected,
+    remove_citation_list,
+)
 
 
 def selected(*evidence):
-    return {"query": "Which model has the best F1?", "query_id": "T_1", "evidence": list(evidence)}
+    return {
+        "query": "Which model has the best F1?",
+        "query_id": "T_1",
+        "evidence": list(evidence),
+    }
 
 
-TABLE = {"citation_id": "E1", "modality": "table", "item_id": "2503.1_4", "rank": 1, "score": 0.9,
-         "content": {"caption": "F1 on SQuAD", "rows": [["Model", "F1"], ["A", "91.2"]]}, "source": {}}
-PARAGRAPH = {"citation_id": "E2", "modality": "text", "item_id": "2503.1_7", "rank": 1, "score": 0.8,
-             "content": {"text": "Model A is trained on SQuAD."}, "source": {"paper_title": "A paper"}}
+TABLE = {
+    "citation_id": "E1",
+    "modality": "table",
+    "item_id": "2503.1_4",
+    "rank": 1,
+    "score": 0.9,
+    "content": {"caption": "F1 on SQuAD", "rows": [["Model", "F1"], ["A", "91.2"]]},
+    "source": {},
+}
+PARAGRAPH = {
+    "citation_id": "E2",
+    "modality": "text",
+    "item_id": "2503.1_7",
+    "rank": 1,
+    "score": 0.8,
+    "content": {"text": "Model A is trained on SQuAD."},
+    "source": {"paper_title": "A paper"},
+}
 
 
 def test_a_trailing_list_of_ids_is_removed():
-    assert remove_citation_list("A is best with 91.2 F1 [E1].\n\n[E1] [E2]") == "A is best with 91.2 F1 [E1]."
+    assert (
+        remove_citation_list("A is best with 91.2 F1 [E1].\n\n[E1] [E2]")
+        == "A is best with 91.2 F1 [E1]."
+    )
     assert remove_citation_list("A is best [E1].\n[E1, E2]\n") == "A is best [E1]."
     # Ids inside sentences stay, and so does an answer that is only one line.
-    assert remove_citation_list("A is best [E1]. It uses SQuAD [E2].") == "A is best [E1]. It uses SQuAD [E2]."
+    assert (
+        remove_citation_list("A is best [E1]. It uses SQuAD [E2].")
+        == "A is best [E1]. It uses SQuAD [E2]."
+    )
     assert remove_citation_list("[E1]") == "[E1]"
 
 
 def test_citations_to_items_that_were_not_kept_are_flagged():
-    cited, bad = check_citations("A wins [E2], see also [E10] and [E1].", selected(TABLE, PARAGRAPH))
+    cited, bad = check_citations(
+        "A wins [E2], see also [E10] and [E1].", selected(TABLE, PARAGRAPH)
+    )
     assert cited == ["E1", "E2", "E10"] and bad == ["E10"]
 
 

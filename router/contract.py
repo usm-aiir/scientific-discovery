@@ -20,8 +20,14 @@ from router.routing.data import MODALITIES, ROUTES
 
 RESULT_STATUSES = ("complete", "partial", "error", "unavailable")
 PACKAGE_STATUSES = ("complete", "partial", "error")
-ITEM_FIELDS = {"item_id": str, "modality": str, "rank": int, "score": (int, float),
-               "content": dict, "source": dict}
+ITEM_FIELDS = {
+    "item_id": str,
+    "modality": str,
+    "rank": int,
+    "score": (int, float),
+    "content": dict,
+    "source": dict,
+}
 MIXED_PREFIX = {"table": "T_", "figure": "F_", "text": ""}
 
 
@@ -30,7 +36,9 @@ def validate_item(item, modality):
     if not isinstance(item, dict):
         raise ValueError("Each item must be an object")
     for field, expected in ITEM_FIELDS.items():
-        if not isinstance(item.get(field), expected) or isinstance(item.get(field), bool):
+        if not isinstance(item.get(field), expected) or isinstance(
+            item.get(field), bool
+        ):
             raise ValueError(f"Item has an invalid {field} field")
     if item["modality"] != modality:
         raise ValueError(f"A {modality} result returned a {item['modality']} item")

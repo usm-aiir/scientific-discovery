@@ -87,22 +87,24 @@ log = logging.getLogger("figure_query_gen")
 # Constants
 # ---------------------------------------------------------------------------
 
-DEFAULT_TARGET          = 200
-DEFAULT_MAX_ROUNDS      = 3
+DEFAULT_TARGET = 200
+DEFAULT_MAX_ROUNDS = 3
 DEFAULT_POOL_MULTIPLIER = 4
-DEFAULT_SEED            = 13
-DEFAULT_MODEL           = "google/gemma-4-31B-it"
+DEFAULT_SEED = 13
+DEFAULT_MODEL = "google/gemma-4-31B-it"
 
 # GemmaChat generation settings
-MAX_NEW_TOKENS     = 150
-AGENT1_TEMPERATURE = 0.8   # higher for creative query drafting
-AGENT2_TEMPERATURE = 0.0   # greedy — Agent 2 is binary accept/reject, no benefit from sampling
+MAX_NEW_TOKENS = 150
+AGENT1_TEMPERATURE = 0.8  # higher for creative query drafting
+AGENT2_TEMPERATURE = (
+    0.0  # greedy — Agent 2 is binary accept/reject, no benefit from sampling
+)
 
 # Figure context construction
-ABSTRACT_MAX_CHARS = 600   # truncate abstracts beyond this to save tokens
+ABSTRACT_MAX_CHARS = 600  # truncate abstracts beyond this to save tokens
 
 # Caption-length bucket thresholds (in words)
-CAPTION_SHORT_MAX  = 20
+CAPTION_SHORT_MAX = 20
 CAPTION_MEDIUM_MAX = 60
 
 # Agent system prompts
@@ -162,6 +164,7 @@ the fix needed>"}"""
 # Data loading
 # ---------------------------------------------------------------------------
 
+
 def load_data(captions_tsv: str, metadata_tsv: str, ref_tsv: str) -> pd.DataFrame:
     """
     Load captions, metadata, and reference TSVs, join them into one DataFrame,
@@ -170,9 +173,9 @@ def load_data(captions_tsv: str, metadata_tsv: str, ref_tsv: str) -> pd.DataFram
     Multiple reference paragraphs for the same (paper_id, figure_id) pair are
     collapsed into a single string separated by " || ".
     """
-    df_cap  = pd.read_csv(captions_tsv, sep="\t", dtype=str, keep_default_na=False)
-    df_meta = pd.read_csv(metadata_tsv,  sep="\t", dtype=str, keep_default_na=False)
-    df_ref  = pd.read_csv(ref_tsv,       sep="\t", dtype=str, keep_default_na=False)
+    df_cap = pd.read_csv(captions_tsv, sep="\t", dtype=str, keep_default_na=False)
+    df_meta = pd.read_csv(metadata_tsv, sep="\t", dtype=str, keep_default_na=False)
+    df_ref = pd.read_csv(ref_tsv, sep="\t", dtype=str, keep_default_na=False)
 
     # Ensure expected columns exist (fill missing ones with empty strings).
     for col in ["paper_id", "figure_id", "sub_id", "caption", "sub_caption"]:
@@ -185,14 +188,13 @@ def load_data(captions_tsv: str, metadata_tsv: str, ref_tsv: str) -> pd.DataFram
         if col not in df_ref.columns:
             df_ref[col] = ""
 
-    df_cap  = df_cap.fillna("")
+    df_cap = df_cap.fillna("")
     df_meta = df_meta.fillna("")
-    df_ref  = df_ref.fillna("")
+    df_ref = df_ref.fillna("")
 
     # Collapse multiple reference rows per (paper_id, figure_id) into one string.
     df_ref_grouped = (
-        df_ref
-        .groupby(["paper_id", "figure_id"])["reference_text"]
+        df_ref.groupby(["paper_id", "figure_id"])["reference_text"]
         .apply(lambda s: " || ".join(x for x in s if x.strip()))
         .reset_index()
     )
@@ -210,8 +212,10 @@ def load_data(captions_tsv: str, metadata_tsv: str, ref_tsv: str) -> pd.DataFram
 # Image path resolution
 # ---------------------------------------------------------------------------
 
-def resolve_image_path(figures_dir: str, paper_id: str,
-                        figure_id: str, sub_id: str) -> str | None:
+
+def resolve_image_path(
+    figures_dir: str, paper_id: str, figure_id: str, sub_id: str
+) -> str | None:
     """
     Return the path to the figure image on disk, or None if not found.
 
@@ -221,7 +225,7 @@ def resolve_image_path(figures_dir: str, paper_id: str,
     if "." not in paper_id or len(paper_id.split(".")[0]) < 4:
         return None
     prefix = paper_id.split(".")[0]
-    yy, mm  = prefix[:2], prefix[2:4]
+    yy, mm = prefix[:2], prefix[2:4]
 
     fname_core = f"{figure_id}{sub_id}" if sub_id else figure_id
     candidates = [f"{fname_core}.png", f"{fname_core}.jpg", f"{fname_core}.jpeg"]
@@ -248,13 +252,16 @@ def attach_image_paths(df: pd.DataFrame, figures_dir: str) -> pd.DataFrame:
     )
     before = len(df)
     df = df[df["image_path"].notna()].reset_index(drop=True)
-    log.info("Resolved images: %d / %d rows have a matching file on disk.", len(df), before)
+    log.info(
+        "Resolved images: %d / %d rows have a matching file on disk.", len(df), before
+    )
     return df
 
 
 # ---------------------------------------------------------------------------
 # Diverse candidate selection
 # ---------------------------------------------------------------------------
+
 
 def primary_category(categories_str: str) -> str:
     """Return the first arXiv category listed, or 'unknown' if none."""
@@ -273,9 +280,12 @@ def caption_len_bucket(caption: str, sub_caption: str) -> str:
         return "long"
 
 
-def build_diverse_candidate_order(df: pd.DataFrame, target: int,
-                                   pool_multiplier: int = DEFAULT_POOL_MULTIPLIER,
-                                   seed: int = DEFAULT_SEED) -> list[int]:
+def build_diverse_candidate_order(
+    df: pd.DataFrame,
+    target: int,
+    pool_multiplier: int = DEFAULT_POOL_MULTIPLIER,
+    seed: int = DEFAULT_SEED,
+) -> list[int]:
     """
     Return a list of row indices (into df) in the order they should be
     attempted, satisfying:
@@ -318,7 +328,9 @@ def build_diverse_candidate_order(df: pd.DataFrame, target: int,
         for lb in by_len:
             rng.shuffle(by_len[lb])
         interleaved = []
-        queues = [deque(by_len[lb]) for lb in ("short", "medium", "long") if by_len.get(lb)]
+        queues = [
+            deque(by_len[lb]) for lb in ("short", "medium", "long") if by_len.get(lb)
+        ]
         while any(queues):
             for q in queues:
                 if q:
@@ -342,7 +354,9 @@ def build_diverse_candidate_order(df: pd.DataFrame, target: int,
 
     log.info(
         "Candidate pool built: %d figures across %d categories (capped at %d).",
-        len(order), len(cat_names), cap,
+        len(order),
+        len(cat_names),
+        cap,
     )
     return order
 
@@ -350,6 +364,7 @@ def build_diverse_candidate_order(df: pd.DataFrame, target: int,
 # ---------------------------------------------------------------------------
 # Model wrapper
 # ---------------------------------------------------------------------------
+
 
 def _normalize_messages_for_template(messages: list[dict]) -> list[dict]:
     """
@@ -375,8 +390,12 @@ class GemmaChat:
     to Agent 1 alongside the textual context.
     """
 
-    def __init__(self, model_name: str, load_in_4bit: bool = False,
-                 max_new_tokens: int = MAX_NEW_TOKENS):
+    def __init__(
+        self,
+        model_name: str,
+        load_in_4bit: bool = False,
+        max_new_tokens: int = MAX_NEW_TOKENS,
+    ):
         import torch
         from transformers import AutoModelForImageTextToText, AutoProcessor
 
@@ -386,6 +405,7 @@ class GemmaChat:
         quant_kwargs = {}
         if load_in_4bit:
             from transformers import BitsAndBytesConfig
+
             quant_kwargs["quantization_config"] = BitsAndBytesConfig(
                 load_in_4bit=True,
                 bnb_4bit_compute_dtype=torch.float16,
@@ -428,7 +448,8 @@ class GemmaChat:
             except RuntimeError as cuda_err:
                 log.error(
                     "CUDA error detected right after model.from_pretrained — "
-                    "likely a bitsandbytes / Turing incompatibility: %s", cuda_err
+                    "likely a bitsandbytes / Turing incompatibility: %s",
+                    cuda_err,
                 )
                 raise
 
@@ -449,6 +470,7 @@ class GemmaChat:
         def _make_ln_forward(original_forward, ln_module):
             def _forward(x):
                 return original_forward(x.to(ln_module.weight.dtype))
+
             return _forward
 
         n_patched = 0
@@ -457,7 +479,7 @@ class GemmaChat:
                 continue
             if module.weight is None:
                 continue  # elementwise_affine=False — no dtype to match
-            if hasattr(module, '_old_forward'):
+            if hasattr(module, "_old_forward"):
                 module._old_forward = _make_ln_forward(module._old_forward, module)
             else:
                 module.register_forward_pre_hook(_ln_pre_hook)
@@ -469,8 +491,7 @@ class GemmaChat:
 
         log.info("Model loaded.")
 
-    def chat(self, messages: list[dict], temperature: float = 0.7,
-             image=None) -> str:
+    def chat(self, messages: list[dict], temperature: float = 0.7, image=None) -> str:
         """
         Run one forward pass with the given chat messages and return the response text.
 
@@ -495,10 +516,12 @@ class GemmaChat:
             first_user_done = False
             for msg in normalized:
                 if msg["role"] == "user" and not first_user_done:
-                    structured.append({
-                        "role": "user",
-                        "content": [{"type": "image"}] + msg["content"],
-                    })
+                    structured.append(
+                        {
+                            "role": "user",
+                            "content": [{"type": "image"}] + msg["content"],
+                        }
+                    )
                     first_user_done = True
                 else:
                     structured.append(msg)
@@ -538,7 +561,11 @@ class GemmaChat:
             except RuntimeError as _e:
                 log.error(
                     "Failed moving input '%s' (shape=%s dtype=%s) to %s: %s",
-                    k, tuple(v.shape), v.dtype, self._input_device, _e,
+                    k,
+                    tuple(v.shape),
+                    v.dtype,
+                    self._input_device,
+                    _e,
                 )
                 raise
             inputs[k] = v
@@ -567,6 +594,7 @@ class GemmaChat:
 # Agents
 # ---------------------------------------------------------------------------
 
+
 def extract_json(text: str) -> dict | None:
     """
     Pull the first {...} JSON object out of a model response, or return None.
@@ -594,7 +622,7 @@ def figure_context_block(row: pd.Series) -> str:
         abstract = abstract[: cut if cut != -1 else ABSTRACT_MAX_CHARS] + " ..."
 
     sub_label = f" (sub-figure {row['sub_id']})" if row["sub_id"] else ""
-    ref_text  = row["reference_text"] or "(none found)"
+    ref_text = row["reference_text"] or "(none found)"
 
     return (
         f"Paper title: {row['title']}\n"
@@ -607,8 +635,12 @@ def figure_context_block(row: pd.Series) -> str:
     )
 
 
-def run_agent1(chat: GemmaChat, row: pd.Series,
-               prior_query: str | None = None, feedback: str | None = None) -> str | None:
+def run_agent1(
+    chat: GemmaChat,
+    row: pd.Series,
+    prior_query: str | None = None,
+    feedback: str | None = None,
+) -> str | None:
     """
     Agent 1 (Author): draft a query grounded in the figure image and its metadata.
 
@@ -628,9 +660,11 @@ def run_agent1(chat: GemmaChat, row: pd.Series,
         try:
             image = PILImage.open(image_path).convert("RGB")
         except Exception as exc:
-            log.warning("Could not open image %s: %s — proceeding text-only.", image_path, exc)
+            log.warning(
+                "Could not open image %s: %s — proceeding text-only.", image_path, exc
+            )
 
-    context  = figure_context_block(row)
+    context = figure_context_block(row)
     user_msg = f"Figure information:\n{context}\n\nProduce the JSON now."
 
     if feedback:
@@ -644,9 +678,9 @@ def run_agent1(chat: GemmaChat, row: pd.Series,
 
     messages = [
         {"role": "system", "content": AGENT1_SYSTEM},
-        {"role": "user",   "content": user_msg},
+        {"role": "user", "content": user_msg},
     ]
-    raw    = chat.chat(messages, temperature=AGENT1_TEMPERATURE, image=image)
+    raw = chat.chat(messages, temperature=AGENT1_TEMPERATURE, image=image)
     parsed = extract_json(raw)
     if not parsed or "query" not in parsed or not str(parsed["query"]).strip():
         return None
@@ -655,7 +689,8 @@ def run_agent1(chat: GemmaChat, row: pd.Series,
 
     if re.search(r"<[^>]{1,60}>", query):
         log.warning(
-            "Agent 1 produced a placeholder-style query %r — treating as parse failure.", query
+            "Agent 1 produced a placeholder-style query %r — treating as parse failure.",
+            query,
         )
         return None
 
@@ -664,39 +699,39 @@ def run_agent1(chat: GemmaChat, row: pd.Series,
     return query or None
 
 
-def run_agent2(chat: GemmaChat, row: pd.Series,
-               query: str) -> tuple[str, str]:
+def run_agent2(chat: GemmaChat, row: pd.Series, query: str) -> tuple[str, str]:
     """
     Agent 2 (Reviewer): accept or reject a proposed query.
 
     Returns a tuple of (verdict, feedback) where verdict is "ACCEPT" or "REJECT"
     and feedback is an empty string on acceptance or a revision note on rejection.
     """
-    context  = figure_context_block(row)
+    context = figure_context_block(row)
     user_msg = (
         f"Figure information:\n{context}\n\n"
-        f"Proposed query: \"{query}\"\n\n"
+        f'Proposed query: "{query}"\n\n'
         f"Produce the JSON now."
     )
     messages = [
         {"role": "system", "content": AGENT2_SYSTEM},
-        {"role": "user",   "content": user_msg},
+        {"role": "user", "content": user_msg},
     ]
-    raw    = chat.chat(messages, temperature=AGENT2_TEMPERATURE)
+    raw = chat.chat(messages, temperature=AGENT2_TEMPERATURE)
     parsed = extract_json(raw)
     if not parsed or "verdict" not in parsed:
         return "REJECT", "Reviewer response could not be parsed; treating as rejection."
 
-    verdict  = str(parsed["verdict"]).strip().upper()
+    verdict = str(parsed["verdict"]).strip().upper()
     feedback = str(parsed.get("feedback", "")).strip()
     if verdict not in ("ACCEPT", "REJECT"):
-        verdict  = "REJECT"
+        verdict = "REJECT"
         feedback = feedback or "Malformed verdict; treating as rejection."
     return verdict, feedback
 
 
-def generate_query_for_figure(chat: GemmaChat, row: pd.Series,
-                               max_rounds: int = DEFAULT_MAX_ROUNDS) -> str | None:
+def generate_query_for_figure(
+    chat: GemmaChat, row: pd.Series, max_rounds: int = DEFAULT_MAX_ROUNDS
+) -> str | None:
     """
     Run the two-agent loop for a single figure.
 
@@ -726,6 +761,7 @@ def generate_query_for_figure(chat: GemmaChat, row: pd.Series,
 # Resumption helper
 # ---------------------------------------------------------------------------
 
+
 def load_already_done(output_tsv: str) -> set[str]:
     """
     Return the set of paper IDs that already have an accepted query in the
@@ -734,12 +770,15 @@ def load_already_done(output_tsv: str) -> set[str]:
     done: set[str] = set()
     if os.path.isfile(output_tsv):
         try:
-            existing = pd.read_csv(output_tsv, sep="\t", dtype=str, keep_default_na=False)
+            existing = pd.read_csv(
+                output_tsv, sep="\t", dtype=str, keep_default_na=False
+            )
             done = set(existing["paper_id"].tolist())
         except Exception as exc:
             log.warning(
                 "Could not read existing output %s: %s — starting fresh.",
-                output_tsv, exc,
+                output_tsv,
+                exc,
             )
     return done
 
@@ -747,6 +786,7 @@ def load_already_done(output_tsv: str) -> set[str]:
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
 
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(
@@ -762,28 +802,63 @@ def parse_args() -> argparse.Namespace:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("--captions_tsv",    required=True,
-                    help="TSV of figure captions from the scraper.")
-    ap.add_argument("--metadata_tsv",    required=True,
-                    help="TSV of per-paper metadata (title, abstract, categories, url).")
-    ap.add_argument("--ref_tsv",         required=True,
-                    help="TSV of in-text figure references from the scraper.")
-    ap.add_argument("--figures_dir",     required=True,
-                    help="Root directory of downloaded figure images.")
-    ap.add_argument("--output_tsv",      default="queries_output.tsv",
-                    help="Path for the output TSV (default: queries_output.tsv).")
-    ap.add_argument("--target",          type=int, default=DEFAULT_TARGET,
-                    help=f"Number of accepted queries to collect (default: {DEFAULT_TARGET}).")
-    ap.add_argument("--max_rounds",      type=int, default=DEFAULT_MAX_ROUNDS,
-                    help=f"Max review rounds per figure before skipping (default: {DEFAULT_MAX_ROUNDS}).")
-    ap.add_argument("--pool_multiplier", type=int, default=DEFAULT_POOL_MULTIPLIER,
-                    help=f"Candidate pool size as a multiple of --target (default: {DEFAULT_POOL_MULTIPLIER}).")
-    ap.add_argument("--model_name",      default=DEFAULT_MODEL,
-                    help=f"HuggingFace model name or local path (default: {DEFAULT_MODEL}).")
-    ap.add_argument("--load_in_4bit",    action="store_true",
-                    help="Load the model in 4-bit quantization (requires bitsandbytes).")
-    ap.add_argument("--seed",            type=int, default=DEFAULT_SEED,
-                    help=f"Random seed for candidate selection (default: {DEFAULT_SEED}).")
+    ap.add_argument(
+        "--captions_tsv", required=True, help="TSV of figure captions from the scraper."
+    )
+    ap.add_argument(
+        "--metadata_tsv",
+        required=True,
+        help="TSV of per-paper metadata (title, abstract, categories, url).",
+    )
+    ap.add_argument(
+        "--ref_tsv",
+        required=True,
+        help="TSV of in-text figure references from the scraper.",
+    )
+    ap.add_argument(
+        "--figures_dir",
+        required=True,
+        help="Root directory of downloaded figure images.",
+    )
+    ap.add_argument(
+        "--output_tsv",
+        default="queries_output.tsv",
+        help="Path for the output TSV (default: queries_output.tsv).",
+    )
+    ap.add_argument(
+        "--target",
+        type=int,
+        default=DEFAULT_TARGET,
+        help=f"Number of accepted queries to collect (default: {DEFAULT_TARGET}).",
+    )
+    ap.add_argument(
+        "--max_rounds",
+        type=int,
+        default=DEFAULT_MAX_ROUNDS,
+        help=f"Max review rounds per figure before skipping (default: {DEFAULT_MAX_ROUNDS}).",
+    )
+    ap.add_argument(
+        "--pool_multiplier",
+        type=int,
+        default=DEFAULT_POOL_MULTIPLIER,
+        help=f"Candidate pool size as a multiple of --target (default: {DEFAULT_POOL_MULTIPLIER}).",
+    )
+    ap.add_argument(
+        "--model_name",
+        default=DEFAULT_MODEL,
+        help=f"HuggingFace model name or local path (default: {DEFAULT_MODEL}).",
+    )
+    ap.add_argument(
+        "--load_in_4bit",
+        action="store_true",
+        help="Load the model in 4-bit quantization (requires bitsandbytes).",
+    )
+    ap.add_argument(
+        "--seed",
+        type=int,
+        default=DEFAULT_SEED,
+        help=f"Random seed for candidate selection (default: {DEFAULT_SEED}).",
+    )
     return ap.parse_args()
 
 
@@ -812,14 +887,15 @@ def main() -> None:
     if already_done:
         log.info(
             "Resuming: %d papers already have accepted queries in %s",
-            len(already_done), args.output_tsv,
+            len(already_done),
+            args.output_tsv,
         )
 
     write_header = not os.path.isfile(args.output_tsv)
 
-    n_accepted  = len(already_done)
+    n_accepted = len(already_done)
     n_attempted = 0
-    n_skipped   = 0
+    n_skipped = 0
 
     chat = GemmaChat(args.model_name, load_in_4bit=args.load_in_4bit)
 
@@ -838,8 +914,13 @@ def main() -> None:
             n_attempted += 1
             log.info(
                 "[%d/%d accepted | %d attempted | %d skipped] paper=%s figure=%s sub=%s",
-                n_accepted, args.target, n_attempted, n_skipped,
-                row["paper_id"], row["figure_id"], row["sub_id"],
+                n_accepted,
+                args.target,
+                n_attempted,
+                n_skipped,
+                row["paper_id"],
+                row["figure_id"],
+                row["sub_id"],
             )
 
             try:
@@ -847,7 +928,9 @@ def main() -> None:
             except Exception as e:
                 log.exception(
                     "Error processing paper=%s figure=%s: %s",
-                    row["paper_id"], row["figure_id"], e,
+                    row["paper_id"],
+                    row["figure_id"],
+                    e,
                 )
                 query = None
 
@@ -857,7 +940,9 @@ def main() -> None:
                 continue
 
             clean_query = re.sub(r"\s+", " ", query).strip().replace("\t", " ")
-            out_f.write(f"{row['paper_id']}\t{row['figure_id']}\t{row['sub_id']}\t{clean_query}\n")
+            out_f.write(
+                f"{row['paper_id']}\t{row['figure_id']}\t{row['sub_id']}\t{clean_query}\n"
+            )
             out_f.flush()
             already_done.add(row["paper_id"])
             n_accepted += 1
@@ -866,7 +951,8 @@ def main() -> None:
         log.warning(
             "Candidate pool exhausted: only reached %d / %d accepted queries. "
             "Increase --pool_multiplier or relax filters if you need more.",
-            n_accepted, args.target,
+            n_accepted,
+            args.target,
         )
     else:
         log.info("Done. %d queries written to %s", n_accepted, args.output_tsv)

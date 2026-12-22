@@ -8,22 +8,29 @@ default; run it with:
     python -m pytest -m gpu
     CUDA_VISIBLE_DEVICES=1 python -m pytest -m gpu    # if someone else is using GPU 0
 """
+
 import gc
 
 import pytest
 
-QUESTION = ("How does retrieval-augmented generation affect success rates of code LLMs "
-            "generating Verilog headers in the TPU-Gen framework?")
-QUESTION_ID = "T_2013"           # a Val Table question
-CORRECT_TABLE = "2503.05951_5"   # its labelled table
+QUESTION = (
+    "How does retrieval-augmented generation affect success rates of code LLMs "
+    "generating Verilog headers in the TPU-Gen framework?"
+)
+QUESTION_ID = "T_2013"  # a Val Table question
+CORRECT_TABLE = "2503.05951_5"  # its labelled table
 
 
 def free_gpu(stage):
     """Release the memory of the stage that just finished, and say how much is still in use."""
     import torch
+
     gc.collect()
     torch.cuda.empty_cache()
-    used = [f"cuda:{i} {torch.cuda.memory_allocated(i) / 1e9:.1f} GB" for i in range(torch.cuda.device_count())]
+    used = [
+        f"cuda:{i} {torch.cuda.memory_allocated(i) / 1e9:.1f} GB"
+        for i in range(torch.cuda.device_count())
+    ]
     print(f"after {stage}: {', '.join(used)}")
 
 
@@ -41,15 +48,21 @@ def test_one_question_end_to_end():
     free_gpu("search")
     assert "table" in package["routing"]["route"]
     assert package["status"] == "complete", package["modalities"]
-    assert CORRECT_TABLE in [i["item_id"] for i in package["modalities"]["table"]["items"]]
+    assert CORRECT_TABLE in [
+        i["item_id"] for i in package["modalities"]["table"]["items"]
+    ]
 
     settings = load_judge_settings()
-    judge = RelevanceJudge(hf_model(settings["model"], settings["revision"]), settings["device"])
+    judge = RelevanceJudge(
+        hf_model(settings["model"], settings["revision"]), settings["device"]
+    )
     selected = select_evidence(package, judge, settings["keep_threshold"])
     del judge
     free_gpu("judging")
     assert selected["judge_errors"] == []
-    assert CORRECT_TABLE in [e["item_id"] for e in selected["evidence"] if e["modality"] == "table"]
+    assert CORRECT_TABLE in [
+        e["item_id"] for e in selected["evidence"] if e["modality"] == "table"
+    ]
 
     writer = AnswerWriter(hf_model(MODEL, REVISION), settings["device"])
     answer = writer.answer(selected)

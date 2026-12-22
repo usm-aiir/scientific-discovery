@@ -13,15 +13,28 @@ SCIDIS = Path("/mnt/netstore1_home/behrooz.mansouri/SciDis")
 QUESTIONS = SCIDIS / "SciDis_Queries_Revised"
 REVISED = Path("/mnt/netstore1_home/aubin.mugisha/scidis_revised")
 QUESTION_SETS = ("table", "figure", "paragraph", "mixed")
-SET_SOURCES = {"table": ("table",), "paragraph": ("text",), "figure": ("figure",),
-               "mixed": ("table", "figure", "text")}
+SET_SOURCES = {
+    "table": ("table",),
+    "paragraph": ("text",),
+    "figure": ("figure",),
+    "mixed": ("table", "figure", "text"),
+}
 LABELS = {  # (question set, source) -> (labels file, query id prefix the file lacks)
     ("table", "table"): (REVISED / "table" / "{split}_Table_qrels.tsv", ""),
     ("paragraph", "text"): (QUESTIONS / "{split}_Paragraph_qrels.tsv", ""),
     ("figure", "figure"): (REVISED / "figure" / "{split}_Figure_qrels.tsv", ""),
-    ("mixed", "table"): (SCIDIS / "mixGen" / "mm_query_output" / "{split}_table_qrels.tsv", "M_"),
-    ("mixed", "figure"): (SCIDIS / "mixGen" / "mm_query_output" / "{split}_figure_qrels.tsv", "M_"),
-    ("mixed", "text"): (SCIDIS / "mixGen" / "mm_query_output" / "{split}_paragraph_qrels.tsv", "M_"),
+    ("mixed", "table"): (
+        SCIDIS / "mixGen" / "mm_query_output" / "{split}_table_qrels.tsv",
+        "M_",
+    ),
+    ("mixed", "figure"): (
+        SCIDIS / "mixGen" / "mm_query_output" / "{split}_figure_qrels.tsv",
+        "M_",
+    ),
+    ("mixed", "text"): (
+        SCIDIS / "mixGen" / "mm_query_output" / "{split}_paragraph_qrels.tsv",
+        "M_",
+    ),
 }
 METRICS = ("ndcg@5", "ndcg@10", "ndcg@5_binary", "recall@5", "recall@10", "mrr@10")
 
@@ -53,7 +66,9 @@ def load_labels(qset, source, split):
         if line.strip():
             qid, _, doc, grade = line.split()
             doc = item_id(source, doc)
-            labels[prefix + qid][doc] = max(int(grade), labels[prefix + qid].get(doc, 0))
+            labels[prefix + qid][doc] = max(
+                int(grade), labels[prefix + qid].get(doc, 0)
+            )
     return dict(labels), path
 
 
@@ -75,7 +90,10 @@ def score(ranked, judged):
         ideal = dcg(sorted(judged.values(), reverse=True)[:k])
         out[f"ndcg@{k}"] = dcg([judged.get(d, 0) for d in ranked[:k]]) / ideal
         out[f"recall@{k}"] = len(set(ranked[:k]) & relevant) / len(relevant)
-    out["ndcg@5_binary"] = (dcg([1 if d in relevant else 0 for d in ranked[:5]])
-                            / dcg([1] * min(5, len(relevant))))
-    out["mrr@10"] = next((1 / i for i, d in enumerate(ranked[:10], 1) if d in relevant), 0.0)
+    out["ndcg@5_binary"] = dcg([1 if d in relevant else 0 for d in ranked[:5]]) / dcg(
+        [1] * min(5, len(relevant))
+    )
+    out["mrr@10"] = next(
+        (1 / i for i, d in enumerate(ranked[:10], 1) if d in relevant), 0.0
+    )
     return out
