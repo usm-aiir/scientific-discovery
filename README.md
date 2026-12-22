@@ -8,7 +8,7 @@ writes an answer that cites each one.
 
 ```
 question ──► router ──► table search  ─┐
-                   ├──► figure search ─┼──► Orchestrator ──► generation ──► answer with citations
+                   ├──► figure search ─┼──► orchestrator ──► generation ──► answer with citations
                    └──► text search   ─┘
 ```
 
@@ -26,14 +26,14 @@ question ──► router ──► table search  ─┐
 | `table_retrieval/` | finds tables | [table_retrieval/README.md](table_retrieval/README.md) |
 | `figure_retrieval/` | finds figures by looking at the images | [figure_retrieval/README.md](figure_retrieval/README.md) |
 | `text_retrieval/` | finds paragraphs | [text_retrieval/README.md](text_retrieval/README.md) |
-| `Orchestrator/` | keeps the relevant items | [Orchestrator/README.md](Orchestrator/README.md) |
+| `orchestrator/` | keeps the relevant items | [orchestrator/README.md](orchestrator/README.md) |
 | `generation/` | writes the answer | [generation/README.md](generation/README.md) |
 | `shared/` | code several parts use: downloading the saved models | |
 | `tests/` | runs one question through the whole system with the real models | [below](#tests) |
 | `scrapers/`, `query_generator/`, `bin/` | older tools that collected the papers and wrote the first questions | [below](#data-collection-tools) |
 
 Each part only talks to its neighbors: the searches know nothing about routing or answers,
-and the Orchestrator never calls a search directly; it asks the router.
+and the orchestrator never calls a search directly; it asks the router.
 
 ## Setup
 
@@ -67,7 +67,7 @@ python -m text_retrieval.assets download    # fine-tuned paragraph model
 ```
 
 The judge (Gemma-4-12B, 23 GB) and the answer model (Qwen3-VL-8B, 17 GB) are public models:
-they download from Hugging Face the first time you run the Orchestrator or the generator. If
+they download from Hugging Face the first time you run the orchestrator or the generator. If
 Hugging Face asks you to accept a model's license, do it on the model's page and run `hf auth login` once.
 
 Two search files are too big for GitHub and stay on the lab server:
@@ -88,11 +88,11 @@ python -m router.search --query "How does REGEN compare with MAGVIT-v2 on DAVIS 
 Go all the way to an answer: search and keep the relevant items, then write the answer:
 
 ```bash
-python -m Orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" --output selected.json
+python -m orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" --output selected.json
 python -m generation.generate_answer --input selected.json --output answer.jsonl
 ```
 
-The GPUs each part uses are set in `router/settings.json` and `Orchestrator/settings.json`;
+The GPUs each part uses are set in `router/settings.json` and `orchestrator/settings.json`;
 the answer model uses `cuda:0` unless you add `--device cuda:1`.
 
 ## Data

@@ -1,6 +1,6 @@
 """The shared package format (router/contract.py): item ids, TREC lines, and what is refused.
 
-Every part reads this format, so a change here breaks the Orchestrator and the scoring.
+Every part reads this format, so a change here breaks the orchestrator and the scoring.
 
     python -m pytest router/tests/test_contract.py
 """

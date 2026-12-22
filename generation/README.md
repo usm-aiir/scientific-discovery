@@ -1,10 +1,10 @@
 # Answer generation
 
-Writes the answer to a question from the items the Orchestrator kept, citing each one as
+Writes the answer to a question from the items the orchestrator kept, citing each one as
 [E1], [E2], ...
 
 ```
-question ──► router ──► Orchestrator (keeps the useful items) ──► generation ──► answer with citations
+question ──► router ──► orchestrator (keeps the useful items) ──► generation ──► answer with citations
 ```
 
 This is a first, simple version: one model call per question, with no planning and no
@@ -15,17 +15,17 @@ follow-up searches.
 One question, from search to answer:
 
 ```bash
-python -m Orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" --output selected.json
+python -m orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" --output selected.json
 python -m generation.generate_answer --input selected.json --output answer.jsonl
 ```
 
 The first run downloads the answer model (Qwen3-VL-8B, 17 GB) from Hugging Face into `HF_HOME`
 (see the root README's Setup); later runs reuse it. `--model` takes another Hugging Face id or a model folder.
 
-For many questions, give the generator a `.jsonl` file instead, with one Orchestrator result
+For many questions, give the generator a `.jsonl` file instead, with one orchestrator result
 per line (`select_evidence --input packages.jsonl --output selected.jsonl`). To make
 `packages.jsonl` for the Val questions, run
-`python -m Orchestrator.evaluation.build_judge_set --output <new folder>`; it saves the file there.
+`python -m orchestrator.evaluation.build_judge_set --output <new folder>`; it saves the file there.
 
 The model loads on `cuda:0`; `--device cuda:1` picks another GPU, and `--device auto` spreads
 a large model over all GPUs.

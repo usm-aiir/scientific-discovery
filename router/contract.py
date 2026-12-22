@@ -1,4 +1,4 @@
-"""The format of a retrieval package: what RoutedSearch returns and the Orchestrator reads.
+"""The format of a retrieval package: what RoutedSearch returns and the orchestrator reads.
 
 A package holds the question, the router's choice and one result per searched source.
 Every result lists its ranked items in the same shape:

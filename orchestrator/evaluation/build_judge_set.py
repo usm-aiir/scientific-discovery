@@ -5,8 +5,8 @@ question, everything the router found for it, and the label grade (0, 1 or 2) of
 or null when no label covers that item. Running again with the same --output continues
 where it stopped.
 
-    python -m Orchestrator.evaluation.build_judge_set --output <folder>
-    python -m Orchestrator.evaluation.build_judge_set --split Test --types table figure paragraph --output <folder>
+    python -m orchestrator.evaluation.build_judge_set --output <folder>
+    python -m orchestrator.evaluation.build_judge_set --split Test --types table figure paragraph --output <folder>
 
 Use Val (the default) for any tuning, and Test only for a final check. Test has no Mixed
 questions because their Test labels are not ours to use.

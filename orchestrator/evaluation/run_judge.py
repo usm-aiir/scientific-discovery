@@ -5,7 +5,7 @@ question. score_judge.py then compares these scores with the labels. Running aga
 same --output continues where it stopped, and --reuse copies scores from an earlier run of
 the same model and prompt.
 
-    python -m Orchestrator.evaluation.run_judge --judge-set <folder> --model <model folder> \\
+    python -m orchestrator.evaluation.run_judge --judge-set <folder> --model <model folder> \\
         --output <run folder> [--device cuda:0] [--limit 5] [--reuse <earlier run> ...]
 """
 

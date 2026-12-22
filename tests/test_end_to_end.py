@@ -37,8 +37,8 @@ def free_gpu(stage):
 @pytest.mark.gpu
 def test_one_question_end_to_end():
     from generation.generate_answer import MODEL, REVISION, AnswerWriter
-    from Orchestrator.relevance import RelevanceJudge
-    from Orchestrator.select_evidence import load_judge_settings, select_evidence
+    from orchestrator.relevance import RelevanceJudge
+    from orchestrator.select_evidence import load_judge_settings, select_evidence
     from router.search import RoutedSearch, load_config
     from shared.downloads import hf_model
 

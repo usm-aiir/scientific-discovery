@@ -10,7 +10,7 @@ For each source type it reports precision, recall and the share of items kept at
 cutoffs, including the cutoff that keeps 95% of relevant items, and for each question
 whether a relevant item was kept when there was one. It writes metrics.json in each run folder.
 
-    python -m Orchestrator.evaluation.score_judge --judge-set <folder> --runs <run folder> [...] \\
+    python -m orchestrator.evaluation.score_judge --judge-set <folder> --runs <run folder> [...] \\
         [--keep-threshold 2.78e-06]
 """
 

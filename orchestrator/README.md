@@ -1,6 +1,6 @@
 # Orchestrator
 
-The router finds many items for a question, and some of them don't help. The Orchestrator
+The router finds many items for a question, and some of them don't help. The orchestrator
 reads each one and keeps only those that help answer the question, numbered E1, E2, ... so the
 answer can cite them. The answer itself is written by [generation/](../generation/README.md).
 
@@ -9,7 +9,7 @@ answer can cite them. The answer itself is written by [generation/](../generatio
 From the repository folder:
 
 ```bash
-python -m Orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" \
+python -m orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" \
     --output selected.json
 ```
 
@@ -38,25 +38,25 @@ about a third of a second per item. The first run downloads it from Hugging Face
 | `relevance.py` | what the model is shown, and reading its yes/no |
 | `settings.json` | model, GPU and cutoff |
 | `evaluation/` | testing a new model, prompt or cutoff (below) |
-| `tests/` | `python -m pytest Orchestrator/tests` (CPU, a few seconds) |
+| `tests/` | `python -m pytest orchestrator/tests` (CPU, a few seconds) |
 
 ## Common tasks
 
 **Judge saved search results**, one per line (for example, a whole question set):
 
 ```bash
-python -m Orchestrator.select_evidence --input packages.jsonl --output selected.jsonl
+python -m orchestrator.select_evidence --input packages.jsonl --output selected.jsonl
 ```
 
 **Test a change** to the model, prompt or cutoff, on Val only:
 
 ```bash
 # 1. search every Val question and attach its labels (once)
-python -m Orchestrator.evaluation.build_judge_set --output <new folder>
+python -m orchestrator.evaluation.build_judge_set --output <new folder>
 # 2. score every item with a model
-python -m Orchestrator.evaluation.run_judge --judge-set <folder> --model <model folder> --output <run folder>
+python -m orchestrator.evaluation.run_judge --judge-set <folder> --model <model folder> --output <run folder>
 # 3. compare runs
-python -m Orchestrator.evaluation.score_judge --judge-set <folder> --runs <run folder> [<run folder> ...]
+python -m orchestrator.evaluation.score_judge --judge-set <folder> --runs <run folder> [<run folder> ...]
 ```
 
 All runs so far are in `/mnt/netstore1_home/aubin.mugisha/orchestrator/`.

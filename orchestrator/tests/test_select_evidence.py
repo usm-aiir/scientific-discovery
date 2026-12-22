@@ -1,12 +1,12 @@
 """Keeping and numbering evidence (select_evidence.py) with a fake judge, no model.
 
-python -m pytest Orchestrator/tests/test_select_evidence.py
+python -m pytest orchestrator/tests/test_select_evidence.py
 """
 
 import pytest
 
-from Orchestrator.relevance import render_item
-from Orchestrator.select_evidence import load_judge_settings, select_evidence
+from orchestrator.relevance import render_item
+from orchestrator.select_evidence import load_judge_settings, select_evidence
 
 
 def item(modality, item_id, rank, content=None):

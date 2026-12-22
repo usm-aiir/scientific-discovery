@@ -4,8 +4,8 @@ Every item the router found is scored by the relevance judge (relevance.py). Ite
 p_yes is at or above keep_threshold in settings.json are kept, sorted from most to least
 likely relevant. The generator then cites them by these numbers.
 
-    python -m Orchestrator.select_evidence --query "..." --output selected.json
-    python -m Orchestrator.select_evidence --input packages.jsonl --output selected.jsonl
+    python -m orchestrator.select_evidence --query "..." --output selected.json
+    python -m orchestrator.select_evidence --input packages.jsonl --output selected.jsonl
 
 --query searches with the router first; --input reads saved retrieval packages, one per line.
 """

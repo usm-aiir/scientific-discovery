@@ -2,7 +2,7 @@
 
 The router reads a question and decides where the answer could be: in **tables**, **figures**,
 **text**, or a mix. It then runs those searches and returns everything they found in one
-package. The Orchestrator gets all its search results through the router.
+package. The orchestrator gets all its search results through the router.
 
 ```
 question ──► router model ──► table search  ─┐
@@ -33,7 +33,7 @@ python -m router.search --query "How does REGEN compare with MAGVIT-v2 on DAVIS 
 
 | | |
 |---|---|
-| `search.py` | route a question and run the searches (`RoutedSearch`, used by the Orchestrator) |
+| `search.py` | route a question and run the searches (`RoutedSearch`, used by the orchestrator) |
 | `contract.py` | the format of the package |
 | `settings.json` | where every model and index is, which GPU each uses, how many results to return |
 | `labels.py` | the relevance labels, and scoring results against them |

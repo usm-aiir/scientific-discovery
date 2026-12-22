@@ -4,7 +4,7 @@ score_judge.py's "+other-paper" view assumes these items are not relevant. Fill 
 relevant column with 1 or 0 (for figures, open image_path); the share of 1s shows how
 often that assumption is wrong.
 
-    python -m Orchestrator.evaluation.sample_ungraded --judge-set <folder> --output <file.csv> [--per-modality 20]
+    python -m orchestrator.evaluation.sample_ungraded --judge-set <folder> --output <file.csv> [--per-modality 20]
 """
 
 import argparse

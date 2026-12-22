@@ -1,6 +1,6 @@
 """Route a question, search the chosen sources, and return everything found in one package.
 
-RoutedSearch is what the Orchestrator calls. The router model (routing/model.py) picks the
+RoutedSearch is what the orchestrator calls. The router model (routing/model.py) picks the
 sources; each source's own search runs (table_retrieval, figure_retrieval, text_retrieval)
 and its results are put in the shared format of contract.py. A source whose files are
 missing is reported as unavailable instead of stopping the others. Model paths, devices

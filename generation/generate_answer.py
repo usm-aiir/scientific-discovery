@@ -1,4 +1,4 @@
-"""Write an answer to each question from the evidence the Orchestrator kept, citing it as [E1], [E2], ...
+"""Write an answer to each question from the evidence the orchestrator kept, citing it as [E1], [E2], ...
 
 The input is select_evidence output: one result in a .json file (from --query) or one per
 line in a .jsonl file (from --input). The model sees the question and every kept
@@ -18,7 +18,7 @@ import re
 import time
 from pathlib import Path
 
-from Orchestrator.relevance import load_figure, render_item
+from orchestrator.relevance import load_figure, render_item
 from shared.downloads import hf_model
 
 PROMPT = (
