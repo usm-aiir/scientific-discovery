@@ -37,7 +37,6 @@ such as "nuScenes > 25%", from `tables/headers.py`.
 | `assets.py`, `release.json`, `reranker_release.json` | download the saved models |
 | `experiments/` | build the index and train the models ([experiments/README.md](experiments/README.md)) |
 | `model/` | the saved models (not in git) |
-| `tests/` | `python -m pytest table_retrieval/tests` (kept locally, not in git yet) |
 
 ## Common tasks
 

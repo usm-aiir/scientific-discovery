@@ -106,14 +106,10 @@ Two rules for everyone:
 
 ## Tests
 
-The router, table and Orchestrator tests are kept locally and are not in git yet. Run each
-folder on its own (two folders have test files with the same name):
+The figure and text searches have tests that run on the CPU in a few seconds:
 
 ```bash
-python -m pytest router/tests
-python -m pytest table_retrieval/tests
 python -m pytest text_retrieval/tests figure_retrieval/tests
-python -m pytest Orchestrator/tests
 ```
 
 ## Data collection tools
