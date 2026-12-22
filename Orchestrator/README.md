@@ -3,11 +3,12 @@
 The Orchestrator sits between retrieval and the answer generator. It takes what
 the router found for a question, keeps the tables, figures and paragraphs that
 help answer it, and numbers the kept items E1, E2, ... so the answer can cite them.
+The answer itself is written by [`generation/`](../generation/README.md).
 
 ## How it works
 
 `select_evidence.py` reads one retrieval package (the format in
-`router/contract.py`). For each item, `judging/relevance.py` shows
+`router/contract.py`). For each item, `relevance.py` shows
 Gemma-4-12B the question and the item and asks whether the item is relevant,
 yes or no. Instead of generating an answer, we read the probability of "yes" for
 the model's next word. The item is kept if that probability is at least
@@ -37,7 +38,7 @@ python -m Orchestrator.select_evidence --query "..." --output selected.json
 python -m Orchestrator.select_evidence --input packages.jsonl --output selected.jsonl
 ```
 
-`judge_settings.json` sets the model, the GPU and the cutoff. The 12B fits on
+`settings.json` sets the model, the GPU and the cutoff. The 12B fits on
 one 48 GB GPU, loads in about a minute and takes about 0.35 s per item. With
 `--query`, most of the time goes to loading the router and the three search
 indexes.
@@ -108,9 +109,18 @@ unlabeled items for a hand check.
 | File | What it does |
 | --- | --- |
 | `select_evidence.py` | Judge a package and number the kept items |
-| `judge_settings.json` | Model, GPU and cutoff for the judge |
-| `judging/relevance.py` | Build the model input for one item and score it |
+| `settings.json` | Model, GPU and cutoff for the judge |
+| `relevance.py` | Build the model input for one item and score it (the generator reuses its item text) |
 | `evaluation/build_judge_set.py` | Search Val (or Test) questions and attach labels |
 | `evaluation/run_judge.py` | Score every item of a judge set with one model |
 | `evaluation/score_judge.py` | Precision, recall and items kept for each run |
 | `evaluation/sample_ungraded.py` | Sample unlabeled items for a hand check |
+
+## Old files
+
+| Before | Now |
+| --- | --- |
+| `judging/relevance.py` | `relevance.py` |
+| `judge_settings.json` | `settings.json` |
+| `generate_answer.py` | `generation/generate_answer.py` (`python -m generation.generate_answer`) |
+| `prepare.py`, `workflow.py`, `evaluate.py`, `evaluation/compare_outputs.py`, `judging/{assess_evidence,check_coverage,grounding,propose_answer,run_gemma}.py`, `evidence/`, the old `settings.json` | removed: the old audit path (Gemma-E4B coverage audit and answer drafts), replaced by the relevance judge. It is in git history. |

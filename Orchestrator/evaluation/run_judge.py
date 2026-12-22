@@ -15,7 +15,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..judging.relevance import MAX_IMAGE_SIDE, MAX_ITEM_CHARS, PROMPT, RelevanceJudge
+from ..relevance import MAX_IMAGE_SIDE, MAX_ITEM_CHARS, PROMPT, RelevanceJudge
 
 
 def main(argv=None):

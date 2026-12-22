@@ -12,7 +12,7 @@ import json
 import random
 from pathlib import Path
 
-from ..judging.relevance import render_item
+from ..relevance import render_item
 from .score_judge import labeled_papers, paper
 
 

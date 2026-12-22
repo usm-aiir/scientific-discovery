@@ -14,9 +14,8 @@ requires-python = ">=3.10"
 where = ["."]
 include = [
   "Orchestrator",
-  "Orchestrator.evidence",
-  "Orchestrator.judging",
   "Orchestrator.evaluation",
+  "generation",
   "figure_retrieval",
   "text_retrieval",
   "router",

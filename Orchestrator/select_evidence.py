@@ -5,7 +5,7 @@
 
 --query searches with the router first. --input reads saved retrieval packages, one per line
 (judge-set lines work too). An item is kept if the judge's p_yes is at least keep_threshold in
-judge_settings.json. Kept items are sorted by p_yes, highest first.
+settings.json. Kept items are sorted by p_yes, highest first.
 """
 
 import argparse
@@ -14,9 +14,9 @@ from pathlib import Path
 
 from router.contract import validate_package
 
-from .judging.relevance import RelevanceJudge
+from .relevance import RelevanceJudge
 
-JUDGE_SETTINGS = Path(__file__).with_name("judge_settings.json")
+JUDGE_SETTINGS = Path(__file__).with_name("settings.json")
 
 
 def load_judge_settings(path=JUDGE_SETTINGS):

@@ -1,11 +1,5 @@
 {
-  "model_path": "../router/model/gemma-4-E4B-it",
+  "model_path": "/mnt/netstore1_home/aubin.mugisha/HF/hub/models--google--gemma-4-12B-it/snapshots/43c9d014b231474fa7212dbb48a762566c2b255d",
   "device": "cuda:0",
-  "max_input_tokens": 16384,
-  "max_new_tokens": 8192,
-  "enable_thinking": true,
-  "audit_evidence": true,
-  "image_root": "..",
-  "max_images": 8,
-  "image_max_tokens": 1120
+  "keep_threshold": 2.7822136289746297e-06
 }

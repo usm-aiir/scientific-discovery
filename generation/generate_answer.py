@@ -1,6 +1,6 @@
 """Write an answer from the kept evidence, citing it as [E1], [E2], ...
 
-    python -m Orchestrator.generate_answer --input selected.jsonl --model <model folder> --output answers.jsonl
+    python -m generation.generate_answer --input selected.jsonl --model <model folder> --output answers.jsonl
 
 Each input line is a select_evidence result. The model sees the question and every kept item
 (figures as images with their caption and the sentences that mention them) and answers from
@@ -13,7 +13,7 @@ import re
 import time
 from pathlib import Path
 
-from .judging.relevance import load_figure, render_item
+from Orchestrator.relevance import load_figure, render_item
 
 PROMPT = (
     "You answer questions about scientific papers using only the evidence you are given. "
