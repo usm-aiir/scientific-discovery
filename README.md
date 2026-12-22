@@ -54,14 +54,16 @@ Search for one question and see what each source found:
 python -m router.search --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" --output result.json
 ```
 
-Search, then keep only the relevant items:
+Go all the way to an answer: search and keep the relevant items, then write the answer:
 
 ```bash
 python -m Orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" --output selected.json
+python -m generation.generate_answer --input selected.json --output answer.jsonl \
+    --model /mnt/netstore1_home/aubin.mugisha/HF/hub/models--Qwen--Qwen3-VL-8B-Instruct/snapshots/0c351dd01ed87e9c1b53cbc748cba10e6187ff3b
 ```
 
-Writing answers works on a file of saved results; see [generation/README.md](generation/README.md).
-The GPUs each part uses are set in `router/settings.json` and `Orchestrator/settings.json`.
+The GPUs each part uses are set in `router/settings.json` and `Orchestrator/settings.json`;
+the answer model uses `cuda:0` unless you add `--device cuda:1`.
 
 ## Data
 

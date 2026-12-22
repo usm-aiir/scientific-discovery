@@ -12,15 +12,17 @@ follow-up searches.
 
 ## Try it
 
-The generator reads the Orchestrator's results for a file of questions (one per line):
+One question, from search to answer:
 
 ```bash
-python -m Orchestrator.select_evidence --input packages.jsonl --output selected.jsonl
-python -m generation.generate_answer --input selected.jsonl --output answers.jsonl \
+python -m Orchestrator.select_evidence --query "How does REGEN compare with MAGVIT-v2 on DAVIS 2019?" --output selected.json
+python -m generation.generate_answer --input selected.json --output answer.jsonl \
     --model /mnt/netstore1_home/aubin.mugisha/HF/hub/models--Qwen--Qwen3-VL-8B-Instruct/snapshots/0c351dd01ed87e9c1b53cbc748cba10e6187ff3b
 ```
 
-To make `packages.jsonl` for the Val questions, run
+For many questions, give the generator a `.jsonl` file instead, with one Orchestrator result
+per line (`select_evidence --input packages.jsonl --output selected.jsonl`). To make
+`packages.jsonl` for the Val questions, run
 `python -m Orchestrator.evaluation.build_judge_set --output <new folder>`; it saves the file there.
 
 The model loads on `cuda:0`; `--device cuda:1` picks another GPU, and `--device auto` spreads

@@ -1,10 +1,12 @@
 """Write an answer to each question from the evidence the Orchestrator kept, citing it as [E1], [E2], ...
 
-Each input line is a select_evidence result. The model sees the question and every kept
+The input is select_evidence output: one result in a .json file (from --query) or one per
+line in a .jsonl file (from --input). The model sees the question and every kept
 item (figures as images, with their caption and the sentences that mention them) and is
 told to answer from those items only. Any citation that points to no kept item is listed
 under bad_citations.
 
+    python -m generation.generate_answer --input selected.json --model <model folder> --output answer.jsonl
     python -m generation.generate_answer --input selected.jsonl --model <model folder> --output answers.jsonl
 """
 
@@ -94,9 +96,17 @@ class AnswerWriter:
                 "seconds": round(time.time() - start, 1)}
 
 
+def read_selected(path):
+    """Read select_evidence output: a .json file holds one result, any other file one per line."""
+    if path.suffix == ".json":
+        return [json.loads(path.read_text(encoding="utf-8"))]
+    with path.open(encoding="utf-8") as source:
+        return [json.loads(line) for line in source if line.strip()]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--input", type=Path, required=True, help="select_evidence output (.jsonl)")
+    parser.add_argument("--input", type=Path, required=True, help="select_evidence output (.json or .jsonl)")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="New .jsonl file")
     parser.add_argument("--device", default="cuda:0", help="cuda:N, or auto to spread over all GPUs")
@@ -104,11 +114,11 @@ def main(argv=None):
     if args.output.exists():
         parser.error("Output exists; choose a fresh path")
 
+    questions = read_selected(args.input)
     writer = AnswerWriter(args.model, args.device)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    with args.input.open(encoding="utf-8") as source, args.output.open("x", encoding="utf-8") as out:
-        for line in source:
-            selected = json.loads(line)
+    with args.output.open("x", encoding="utf-8") as out:
+        for selected in questions:
             result = {"query_id": selected["query_id"], "query": selected["query"], "model": writer.model_path,
                       "evidence_ids": [item["citation_id"] for item in selected["evidence"]],
                       **writer.answer(selected)}
