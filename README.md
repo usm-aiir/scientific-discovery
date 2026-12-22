@@ -29,6 +29,7 @@ question ──► router ──► table search  ─┐
 | `Orchestrator/` | keeps the relevant items | [Orchestrator/README.md](Orchestrator/README.md) |
 | `generation/` | writes the answer | [generation/README.md](generation/README.md) |
 | `shared/` | code several parts use: downloading the saved models |
+| `tests/` | runs one question through the whole system with the real models | [below](#tests) |
 | `scrapers/`, `query_generator/`, `bin/` | older tools that collected the papers and wrote the first questions | [below](#data-collection-tools) |
 
 Each part only talks to its neighbours: the searches know nothing about routing or answers,
@@ -106,10 +107,22 @@ Two rules for everyone:
 
 ## Tests
 
-The figure and text searches have tests that run on the CPU in a few seconds:
+Each part has a `tests/` folder. They check the things that are easy to break and hard to
+notice: ids that must match the labels, scores, which items are kept, citations, and model
+downloads. They use small made-up examples, so they need no models, data or GPU, and all of
+them run in about 15 seconds:
 
 ```bash
-python -m pytest text_retrieval/tests figure_retrieval/tests
+python -m pytest                          # everything
+python -m pytest router/tests             # one part
+```
+
+Run them before you commit. To check a new machine's setup with the real models, run one
+question through the whole system (about 10 minutes, needs one free GPU):
+
+```bash
+python -m pytest -m gpu
+CUDA_VISIBLE_DEVICES=1 python -m pytest -m gpu    # if someone else is using GPU 0
 ```
 
 ## Data collection tools

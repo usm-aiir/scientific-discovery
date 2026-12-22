@@ -41,6 +41,7 @@ python -m router.search --query "How does REGEN compare with MAGVIT-v2 on DAVIS 
 | `assets.py`, `release.json` | download the router model and data |
 | `routing/` | the router model: training and scoring ([routing/README.md](routing/README.md)) |
 | `rewrite/` | experiment: rewriting questions with an LLM ([rewrite/README.md](rewrite/README.md)) |
+| `tests/` | `python -m pytest router/tests` (CPU, a few seconds) |
 
 ## Common tasks
 

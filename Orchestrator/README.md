@@ -38,6 +38,7 @@ about a third of a second per item. The first run downloads it from Hugging Face
 | `relevance.py` | what the model is shown, and reading its yes/no |
 | `settings.json` | model, GPU and cutoff |
 | `evaluation/` | testing a new model, prompt or cutoff (below) |
+| `tests/` | `python -m pytest Orchestrator/tests` (CPU, a few seconds) |
 
 ## Common tasks
 

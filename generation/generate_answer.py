@@ -50,6 +50,29 @@ def remove_citation_list(text):
     return "\n".join(lines).rstrip()
 
 
+def build_messages(selected):
+    """Chat messages: the question, then each kept item with its id."""
+    content = [{"type": "text", "text": f"Question: {selected['query']}\n\nEvidence:"}]
+    for item in selected["evidence"]:
+        if item["modality"] == "figure":
+            content.append({"type": "text", "text": f"\n[{item['citation_id']}] Figure:"})
+            content.append({"type": "image", "image": load_figure(item["content"]["image_path"])})
+        text, _ = render_item(item, table_columns=True)
+        content.append({"type": "text", "text": f"\n[{item['citation_id']}] {text}\n"})
+    if not selected["evidence"]:
+        content.append({"type": "text", "text": "\n(no evidence was found)\n"})
+    content.append({"type": "text", "text": "\nAnswer the question from this evidence."})
+    return [{"role": "system", "content": [{"type": "text", "text": PROMPT}]},
+            {"role": "user", "content": content}]
+
+
+def check_citations(text, selected):
+    """The ids the answer cites, in order, and those that match no kept item."""
+    known = {item["citation_id"] for item in selected["evidence"]}
+    cited = sorted({f"E{n}" for n in CITATION.findall(text)}, key=lambda c: int(c[1:]))
+    return cited, [c for c in cited if c not in known]
+
+
 def answer_tokens(processor, tokens):
     """The tokens after Gemma's last thought block, if it wrote one even with thinking off."""
     end = processor.tokenizer.convert_tokens_to_ids("<channel|>")
@@ -73,26 +96,11 @@ class AnswerWriter:
             device_map="auto" if device == "auto" else {"": device}).eval()
         self.input_device = self.model.get_input_embeddings().weight.device
 
-    def messages(self, selected):
-        """Chat messages: the question, then each kept item with its id."""
-        content = [{"type": "text", "text": f"Question: {selected['query']}\n\nEvidence:"}]
-        for item in selected["evidence"]:
-            if item["modality"] == "figure":
-                content.append({"type": "text", "text": f"\n[{item['citation_id']}] Figure:"})
-                content.append({"type": "image", "image": load_figure(item["content"]["image_path"])})
-            text, _ = render_item(item, table_columns=True)
-            content.append({"type": "text", "text": f"\n[{item['citation_id']}] {text}\n"})
-        if not selected["evidence"]:
-            content.append({"type": "text", "text": "\n(no evidence was found)\n"})
-        content.append({"type": "text", "text": "\nAnswer the question from this evidence."})
-        return [{"role": "system", "content": [{"type": "text", "text": PROMPT}]},
-                {"role": "user", "content": content}]
-
     def answer(self, selected):
         """The answer text, the ids it cites, and any ids that match no kept item."""
         import torch
 
-        messages = self.messages(selected)
+        messages = build_messages(selected)
         inputs = self.processor.apply_chat_template(
             messages, tokenize=True, return_dict=True, return_tensors="pt",
             add_generation_prompt=True, enable_thinking=False).to(self.input_device)
@@ -106,9 +114,8 @@ class AnswerWriter:
         for part in messages[1]["content"]:
             if part["type"] == "image":
                 part["image"].close()
-        known = {item["citation_id"] for item in selected["evidence"]}
-        cited = sorted({f"E{n}" for n in CITATION.findall(text)}, key=lambda c: int(c[1:]))
-        return {"answer": text, "cited": cited, "bad_citations": [c for c in cited if c not in known],
+        cited, bad = check_citations(text, selected)
+        return {"answer": text, "cited": cited, "bad_citations": bad,
                 "input_tokens": int(inputs["input_ids"].shape[1]), "output_tokens": int(new_tokens.shape[0]),
                 "hit_token_limit": int(new_tokens.shape[0]) >= self.max_new_tokens,
                 "seconds": round(time.time() - start, 1)}

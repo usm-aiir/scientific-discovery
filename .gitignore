@@ -38,10 +38,6 @@ dist/
 outputs/
 local_docs/
 
-# Local correctness and regression tests.
-/table_retrieval/**/tests/
-/tests/
-
 # Historical model smoke tests remain local.
 /test_colpali.py
 
