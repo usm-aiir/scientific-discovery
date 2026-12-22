@@ -1,21 +1,14 @@
-"""
-Training loss and the GradCache step.
+"""The training loss, and GradCache, the trick that lets a large batch fit on one GPU.
 
-Loss: each question should score its own figure higher than every other image in
-the batch (a contrastive, InfoNCE loss on MaxSim scores).
+Loss: each question should score its own figure higher than every other image in the batch
+(a contrastive loss on MaxSim scores).
 
-GradCache: the loss needs every question and image of a big batch (e.g. 32
-questions x 64 images) at once, but images with their activations do not fit on
-a GPU together. So the step runs in two passes:
-  1. embed all chunks without keeping activations, and compute the loss and its
-     gradient with respect to the embeddings only;
-  2. run each chunk again with activations and push that chunk's slice of the
-     embedding gradient back into the model.
-The gradients equal those of one normal pass over the whole batch
-(tests/test_loss.py checks this, also across two processes).
-
-With several GPUs each one embeds its share; embeddings are gathered so every
-question still sees all images, and the LoRA gradients are summed at the end.
+GradCache: the loss needs the whole batch (for example 32 questions and 64 images) at once,
+but training on all of it together does not fit in GPU memory. So each step runs twice:
+first it encodes everything without keeping training memory and works out the loss, then it
+reruns one small chunk at a time and trains on that chunk's share. The result is the same as
+one normal pass (tests/test_loss.py checks this). With several GPUs every question still sees
+the images from all GPUs.
 """
 
 import torch

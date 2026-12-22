@@ -1,7 +1,7 @@
-"""Use a reranking model to reorder the first 10 tables from fusion search.
+"""Rerank the top 10 tables of a saved fusion run, and compare the top 5 before and after.
 
-Compare the first five results before and after reranking
-to see whether retrieval quality improves.
+    python -m table_retrieval.experiments.rerank_tables --rankings results/stage1/val \\
+        --queries <Val.json> --qrels <Val_table_qrels.tsv> --output <new folder>
 """
 import argparse
 import json

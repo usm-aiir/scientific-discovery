@@ -1,4 +1,8 @@
-"""Stage 2 cell model: BGE-M3 (or our fine-tuned copy) scores cells by cosine similarity to the question."""
+"""The Stage 2 cell model: scores how close each cell's text is to the question.
+
+The question and each cell text become vectors with BGE-M3 (our fine-tuned copy in
+model/cell_model), and the score is their cosine similarity.
+"""
 from pathlib import Path
 
 from table_retrieval.data import load_json, resolve_device

@@ -1,7 +1,7 @@
-"""Stage 2 search: pick the evidence cells from the Stage 1 tables.
+"""Stage 2: pick the evidence cells from the tables Stage 1 found.
 
-Every cell of every candidate table goes into one pool; the cell model scores the pool
-and the top cell_top_k cells are returned, whichever tables they come from.
+All cells of all candidate tables go into one pool, the cell model scores them, and the
+top cell_top_k cells are returned, whichever tables they come from.
 """
 import logging
 from pathlib import Path

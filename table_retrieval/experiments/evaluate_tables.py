@@ -1,6 +1,9 @@
-"""Find tables for each question using BM25, BGE, or both, and evaluate the results.
+"""Find tables for every Val or Test question with BM25, BGE-M3 or both (fusion), and score them.
 
-Previously saved search results can also be evaluated without running the search again.
+It saves one run file per method and a metrics.json. With --rankings it rescores saved run
+files without loading any model.
+
+    python -m table_retrieval.experiments.evaluate_tables --split val
 """
 import argparse
 import json

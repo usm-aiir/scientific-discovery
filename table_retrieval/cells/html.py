@@ -1,7 +1,8 @@
-"""Optional HTML-based structural recovery for Stage 2.
+"""Optional: read a table's exact layout from the paper's HTML page.
 
-Normal Stage 2 retrieval uses corpus structure and requires no local HTML files.
-These helpers enhance recovery only when matching source HTML is available.
+The corpus stores each table as plain rows, which loses merged header cells. When the
+paper's HTML is available, this reads the original table so cells/structure.py can recover
+the full headers. Without HTML files everything still works from the corpus rows.
 """
 
 

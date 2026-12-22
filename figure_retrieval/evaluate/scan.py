@@ -1,24 +1,18 @@
-"""
-Score every image in the corpus for a set of questions and write a TREC run file.
+"""Score every image in the corpus for a set of questions and write a run file.
 
-Uses the base ColQwen2.5 model or a fine-tuned adapter (--lora_adapter). Images are
-read in batches and scored against all questions; only the best --top_k per
-question are kept, so memory stays small for any corpus size.
+Use it to measure a model (base ColQwen2.5 or a fine-tuned adapter) on Val or Test. Images
+are read in batches and only the best --top_k per question are kept, so memory stays small
+whatever the corpus size. It writes <output> with whole figures (panels counted as their
+figure, as in the labels) and <output>.panels.trec with the exact images. --qrels also prints
+the scores; --save_embeddings keeps every image's vectors, which search.py turns into the
+live index.
 
-Writes two run files (lines: query_id Q0 id rank score tag):
-  <output>              whole figures (panels counted as their figure), matching the labels
-  <output>.panels.trec  the exact images, panels included
-With --qrels it also prints nDCG@10/100, Recall and MRR.
-With --save_embeddings it saves every image's vectors, which search.py turns into
-the live index, so later questions never need another scan.
-
-    python -m figure_retrieval.evaluate.scan --query_json Val_Figure.json \
+    python -m figure_retrieval.evaluate.scan --query_json Val_Figure.json \\
         --qrels Val_Figure_qrels.tsv --lora_adapter <run>/best_adapter --output val.trec
 
-Several GPUs: each GPU scans every N-th image and GPU 0 merges the results.
+On several GPUs each one takes a share of the images:
     torchrun --standalone --nproc_per_node=2 -m figure_retrieval.evaluate.scan ...
-A scan saves a checkpoint every --checkpoint_every batches; run the same command
-again (same number of GPUs) to continue after a crash.
+After a crash, run the same command again (same number of GPUs) to continue.
 """
 
 import argparse

@@ -1,7 +1,10 @@
-"""Stage 1 index: turn tables into text, and load or search the BM25 and BGE-M3 indexes.
+"""Turn each table into text and search all tables for a question.
 
-experiments/build_index.py builds the index folder (model/index in the release);
-tables/search.py loads it here and searches it.
+Two searches run side by side: BM25 finds tables that share words with the question, and
+BGE-M3 finds tables that are close in meaning even when the words differ.
+tables/search.py merges their two lists.
+
+The search data is built once by experiments/build_index.py and saved in model/index.
 """
 from collections import Counter, defaultdict
 import math

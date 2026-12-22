@@ -1,16 +1,12 @@
-"""
-Live paragraph search: one question in, ranked paragraphs out. The router uses this.
+"""Live paragraph search: one question in, ranked paragraphs out. The router uses this.
 
-Reuses the paragraph vectors full_ranking.py cached for the fine-tuned model
-(ids.npy + chunk_*.npy, float16, normalized), so the 3.4M paragraphs are never
-encoded again. All vectors (about 5 GB) sit on one GPU and each question is one
-matrix product (cosine = dot product of normalized vectors).
+It loads the paragraph vectors full_ranking.py already saved for the fine-tuned model
+(about 5 GB) onto one GPU, so each question is compared with all 3.4M paragraphs in one
+step. The vector cache must come from the same model folder; its folder name records the
+model path and save time.
 
     searcher = TextSearcher(model_dir, cache_dir, corpus_dirs, device="cuda:0")
     searcher.search("How does ...?", top_k=5)
-
-The cache must have been built by the same model folder; the cache folder name
-records the model path and its save time.
 """
 
 import json

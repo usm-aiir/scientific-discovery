@@ -1,7 +1,7 @@
-"""Stage 1 search: find the tables for a question.
+"""Stage 1: find the tables for a question.
 
-BM25 and BGE-M3 each return their top 100 tables; reciprocal-rank fusion merges the
-two lists; the fine-tuned reranker (tables/reranker.py) then reorders the top 10.
+BM25 and BGE-M3 each return their top 100 tables (tables/index.py), reciprocal rank fusion
+merges the two lists into one, and the reranker (tables/reranker.py) reorders the top 10.
 """
 from collections import defaultdict
 import logging

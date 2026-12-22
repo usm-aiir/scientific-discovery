@@ -1,17 +1,12 @@
-"""Fine-tune the Stage 1 table reranker on the revised table questions.
+"""Fine-tune the table reranker on the revised table questions, and score it before and after.
 
-Same plan as the text script: score the current system, fine-tune, score again.
+1. Fusion (BM25 + BGE-M3) finds the top --depth tables for every Train and Val question.
+2. Baseline on Val: fusion alone, and the pretrained reranker reordering fusion's top 10.
+3. Fine-tune: each relevant table is trained against --group_size - 1 others, tables judged
+   not relevant first. The checkpoint with the best Val nDCG@5 is kept.
+4. Score the fine-tuned reranker on Val (Test only with --test, for final numbers).
 
-1. Search: fusion (BM25 + BGE) finds the top --depth tables for every Train/Val question.
-2. Baseline on Val: fusion Top-5, and the pretrained bge-reranker-v2-m3 reordering
-   fusion's Top-10 (the released setup). Fusion Recall@10 is the ceiling for any reranker.
-3. Fine-tune the reranker: each relevant (question, table) pair is trained against
-   --group_size - 1 negatives, judged grade-0 tables first, then other fusion candidates.
-   The checkpoint with the best Val nDCG@5 is kept.
-4. Score the fine-tuned reranker on Val. Test is scored only with --test, for final numbers.
-
-Scoring uses the live TableReranker on saved checkpoints, so the numbers match what the
-pipeline would return. Relevance is grade >= 1, as in the other Stage 1 metrics.
+Scoring uses the same TableReranker as the live system, so the numbers match it.
 
     python -m table_retrieval.experiments.train_reranker --output <new folder>
 """

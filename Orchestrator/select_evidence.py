@@ -1,11 +1,13 @@
-"""Keep the retrieved items that help answer the question and number them E1, E2, ...
+"""Keep the retrieved items that help answer the question, and number them E1, E2, ...
+
+Every item the router found is scored by the relevance judge (relevance.py). Items whose
+p_yes is at or above keep_threshold in settings.json are kept, sorted from most to least
+likely relevant. The generator then cites them by these numbers.
 
     python -m Orchestrator.select_evidence --query "..." --output selected.json
     python -m Orchestrator.select_evidence --input packages.jsonl --output selected.jsonl
 
---query searches with the router first. --input reads saved retrieval packages, one per line
-(judge-set lines work too). An item is kept if the judge's p_yes is at least keep_threshold in
-settings.json. Kept items are sorted by p_yes, highest first.
+--query searches with the router first; --input reads saved retrieval packages, one per line.
 """
 
 import argparse

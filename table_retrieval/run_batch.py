@@ -1,4 +1,11 @@
-# Runs the saved table system on a JSON list of questions.
+"""Run the table search on a file of questions and save the results in a new folder.
+
+The question file is a JSON list with query_id and query. The models are loaded once and
+the results go to results/table_retrieval_<time>/predictions.jsonl. Labels are never read
+here; score the folder afterwards with table_retrieval.evaluate.
+
+    python -m table_retrieval.run_batch --input <questions.json>
+"""
 import argparse
 from datetime import datetime, timezone
 from pathlib import Path

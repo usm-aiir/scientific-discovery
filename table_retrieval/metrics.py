@@ -1,8 +1,7 @@
-"""Scores for table and cell rankings.
+"""Scores for table and cell rankings: precision, recall, nDCG and MRR.
 
-Tables: score_run reads a TREC run file and a qrels file (experiments).
-Cells: score_queries scores ranked (table id, cell id) pairs against the matched-cell labels.
-All nDCG here is binary: a table or cell is either relevant or not.
+score_run scores a saved table run file against a labels file; score_queries scores ranked
+cells against the cell labels. A table or cell is either relevant or not (grades are not used).
 """
 from collections import defaultdict
 import math

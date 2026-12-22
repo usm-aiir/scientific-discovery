@@ -1,10 +1,11 @@
 """Ask a vision-language model whether one retrieved item helps answer a question.
 
-The model sees the question and one table, figure or paragraph and is asked for "yes" or "no".
-We do not generate an answer. The score is the probability of "yes" against "no" for the next
-token, so the cutoff can be changed later without running the model again.
+The model sees the question and one table, figure or paragraph and must answer "yes" or
+"no". We don't let it write anything: we read how likely its next word is "yes" (p_yes).
+Keeping that score means the cutoff can be changed later without running the model again.
 
-Tried with Gemma-4-E4B, Gemma-4-12B and Qwen3-VL-8B (any model AutoModelForImageTextToText loads).
+select_evidence.py uses this in the live system. The generator reuses render_item() so its
+model sees each item the same way.
 """
 
 import math

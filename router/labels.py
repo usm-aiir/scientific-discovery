@@ -1,9 +1,8 @@
-"""Relevance labels of the revised SciDis questions, and the metrics used to score rankings.
+"""Load the relevance labels of the revised SciDis questions, and score a ranked list against them.
 
-Every question set has labels for the sources that hold its answers: Table questions
-for table, Paragraph questions for text, Figure questions for figure, and Mixed
-questions for all three. All ids are mapped to the ids the sources return
-(contract.py): 2503.02283_4 for a table, figure or paragraph.
+Each question set has labels for the sources that hold its answers: Table questions for
+tables, Paragraph questions for text, Figure questions for figures, and Mixed questions for
+all three. Label ids are converted to the ids the sources return (for example 2503.02283_4).
 """
 
 import math

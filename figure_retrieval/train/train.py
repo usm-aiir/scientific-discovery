@@ -1,21 +1,17 @@
-"""
-Fine-tune ColQwen2.5 to find the figures that answer a question.
+"""Fine-tune ColQwen2.5 to find the figures that answer a question.
 
-Each training example is a (question, relevant figure) pair from the labels. The
-loss asks each question to score its own figure above every other image in the
-batch, plus one or more "hard negatives": other figures from the same paper.
-GradCache (loss.py) lets one batch hold 32 questions and 64 images on any GPU.
+Training uses (question, relevant figure) pairs from the labels. Each question should score
+its own figure above every other image in the batch, including "hard negatives": other
+figures from the same paper, which look alike. The model is scored on Val before training and
+after every epoch, and the best version is saved in <output_dir>/best_adapter.
 
-Validation runs before training, after every epoch (and every N steps if asked),
-and the adapter with the best Val nDCG@10 is saved in <output_dir>/best_adapter.
-
-Usually started through train/train.sh. Directly, on 4 GPUs (--train_batch_size
-is the total over all GPUs):
-    torchrun --standalone --nproc_per_node=4 -m figure_retrieval.train.train \
-        --train_json Train_Figure.json --train_qrels Train_Figure_qrels.tsv \
-        --val_json Val_Figure.json --val_qrels Val_Figure_qrels.tsv \
+Usually started through train/train.sh. Directly, on 4 GPUs (--train_batch_size is the
+total over all GPUs):
+    torchrun --standalone --nproc_per_node=4 -m figure_retrieval.train.train \\
+        --train_json Train_Figure.json --train_qrels Train_Figure_qrels.tsv \\
+        --val_json Val_Figure.json --val_qrels Val_Figure_qrels.tsv \\
         --val_distractors 3000 --output_dir <new folder>
-Add --eval_only to score the untrained model and stop (e.g. to compare query prefixes).
+Add --eval_only to score the model without training.
 """
 
 import argparse

@@ -1,4 +1,9 @@
-"""Prepare release downloads or get the saved router and data."""
+"""Download the saved router model and routing data, or package them for a new release.
+
+The files and their checksums are listed in release.json (a GitHub release).
+
+    python -m router.assets download
+"""
 
 import argparse
 import gzip

@@ -1,4 +1,11 @@
-"""Build the frozen BM25 and BGE indexes used by Stage 1 retrieval."""
+"""Build the Stage 1 search data for every table: a BM25 index and BGE-M3 vectors.
+
+Each table becomes one text (title, caption and rows, cut at 2,048 tokens) that is indexed
+both ways. The result is a folder that tables/index.py loads; the released one is
+model/index. Build into a new or empty folder.
+
+    python -m table_retrieval.experiments.build_index --output <new folder>
+"""
 import argparse
 from pathlib import Path
 

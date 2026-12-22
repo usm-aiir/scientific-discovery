@@ -1,4 +1,9 @@
-# Packages or downloads the saved table index and selected cell model.
+"""Download the saved table models (search index and cell model), or package them for a new release.
+
+The files and their checksums are listed in release.json (GitHub release table-retrieval-v1).
+
+    python -m table_retrieval.assets download
+"""
 import argparse
 import gzip
 import json

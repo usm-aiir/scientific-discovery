@@ -1,9 +1,9 @@
-"""Stage 2 cell text: recover each cell's column headers and row context, then write the
-text the cell model scores ("row label | header > subheader | value | Row context: ... | Table: caption").
+"""Work out each cell's column headers and row context, and write the text the cell model reads.
 
-When the paper HTML (cells/html.py) or the scraper's cell spans match the table exactly, headers
-come from there; otherwise only safe guesses from the corpus rows are used.
-Cell ids and row/column numbers always stay the corpus ones.
+The text looks like "row label | header > subheader | value | Row context: ... | Table: caption".
+Headers come from the paper HTML (cells/html.py) or the scraper's cell spans when these match
+the table exactly; otherwise only safe guesses from the corpus rows are used. Cell ids and
+row/column numbers always stay the corpus ones.
 """
 import re
 from collections import defaultdict

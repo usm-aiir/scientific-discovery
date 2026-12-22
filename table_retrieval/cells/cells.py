@@ -1,4 +1,4 @@
-"""Split a corpus table into cell records (id rNcM, row label, header path, value).
+"""Split a table into cells, each with an id (r2c3 = row 2, column 3), its row label, column headers and value.
 
 cells/structure.py then improves the headers and writes the text the cell model scores.
 """

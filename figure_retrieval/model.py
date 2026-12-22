@@ -1,9 +1,8 @@
-"""
-The ColQwen2.5 model: loading it, encoding questions, and keeping the best images.
+"""The ColQwen2.5 model: loading it, turning questions into vectors, and keeping the best images.
 
-ColQwen turns a question into many small vectors (one per token) and an image into
-many vectors (one per image patch). The score of an image for a question is MaxSim:
-for each question vector take its best-matching image vector, then add these up.
+ColQwen gives a question one vector per word piece and an image one vector per small patch.
+An image's score for a question is MaxSim: each question vector finds its closest image
+vector, and those best matches are added up.
 """
 
 import datetime

@@ -1,16 +1,15 @@
-"""
-The text experiment in one command: rank the whole corpus with the pretrained model,
-fine-tune it on Train (best checkpoint by Val), rank again with the fine-tuned model,
-and compare the two on Test.
+"""Run the whole text experiment with one command: rank the corpus with the pretrained model,
+fine-tune it on Train (best checkpoint by Val), rank again with the fine-tuned model, and
+compare the two on Test.
 
     CUDA_VISIBLE_DEVICES=0 python -m text_retrieval.full_ranking --task paragraph
     CUDA_VISIBLE_DEVICES=0 python -m text_retrieval.full_ranking --task figure
 
-Writes to <netstore>/text_retrieval/full_ranking/<task>/ (or --out_dir):
-  run_test_pretrained.trec, run_test_finetuned.trec   Test run files (top --top_k per question)
+Results go to <netstore>/text_retrieval/full_ranking/<task>/ (or --out_dir):
+  run_test_pretrained.trec, run_test_finetuned.trec   Test run files
   best_sbert_model/                                   the fine-tuned model (the live search uses it)
   loss_curve.png, results.json                        training curve and Test scores
-The corpus vectors of each model are cached in <netstore>/text_retrieval/embedding_cache.
+Corpus vectors are cached in <netstore>/text_retrieval/embedding_cache.
 """
 
 import argparse

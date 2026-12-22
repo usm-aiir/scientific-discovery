@@ -1,15 +1,13 @@
-"""Reformulate every question of a split once and save the results.
+"""Ask Gemma to reformulate every question of a split once, and save its replies.
 
-Searching is cheap and the model is not, so the model runs once here and
-evaluate.py replays the saved reformulations against each source.
+Searching is cheap and Gemma is slow, so Gemma runs once here and evaluate.py replays the
+saved reformulations as often as needed. The replies go to a new folder,
+router/results/reformulation_<split>_<time>/, one line per question. Test is refused, so it
+stays untouched until the final comparison.
 
     python -m router.rewrite.generate --device cuda:1                 # all four Val sets
     python -m router.rewrite.generate --device cuda:1 --limit 8       # quick look
-    python -m router.rewrite.generate --resume results/reformulation_val_...
-
-Writes results/reformulation_<split>_<time>/ with reformulations.jsonl (one line per
-question: both modes), protocol.json (model, prompts, input hashes) and summary.json.
-Test is refused: it stays untouched until the final comparison.
+    python -m router.rewrite.generate --resume router/results/reformulation_val_...
 """
 
 import argparse

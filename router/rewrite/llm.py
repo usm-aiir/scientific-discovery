@@ -1,10 +1,9 @@
-"""Run a local instruction model on batches of chat prompts (greedy, no sampling).
+"""Load the Gemma chat model and get its replies to a list of prompts.
 
-Only the model is loaded here; what to ask and how to read the answer live in
-reformulate.py. Generation is batched with left padding, which gives the same
-greedy output as one prompt at a time up to bf16 rounding.
+Prompts are sent in batches to save time; the replies are the same as sending them one
+by one. What we ask Gemma and how we read its replies is in reformulate.py.
 
-Download the pinned Gemma once (about 16 GB, no GPU needed):
+Download Gemma once before the first run (about 16 GB, no GPU needed):
 
     python -m router.rewrite.gemma --download
 """

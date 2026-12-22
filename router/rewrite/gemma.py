@@ -1,7 +1,7 @@
-"""Download and load the pinned Gemma-4-E4B (full bf16 weights, one GPU, no quantization).
+"""Download the pinned version of the Gemma-4-E4B chat model, and load it on one GPU.
 
-Used by the reformulation experiments (llm.ChatModel reads the same folder) and by the
-Orchestrator's judge (Orchestrator/judging/run_gemma.py). Download once, no GPU needed:
+The rewrite experiment uses it (llm.py loads the same folder). Download once before the
+first run (about 16 GB, no GPU needed):
 
     python -m router.rewrite.gemma --download
 """

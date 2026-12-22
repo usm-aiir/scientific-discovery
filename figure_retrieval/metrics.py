@@ -1,8 +1,7 @@
-"""
-Retrieval scores: nDCG@k, Recall@k and MRR, with panels counted as their whole figure.
+"""Retrieval scores (nDCG@k, Recall@k, MRR), with panels counted as their whole figure.
 
-Written without ranx or pytrec_eval so training can score itself anywhere.
-evaluate/compare.py uses ranx for the full comparison with significance tests.
+Kept free of extra libraries so training can score itself; evaluate/compare.py uses ranx for
+the full comparison with significance tests.
 """
 
 import math

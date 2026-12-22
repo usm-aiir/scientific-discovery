@@ -1,11 +1,12 @@
-"""Score every item in a judge set with one model.
+"""Run one judge model on every item of a judge set and save its scores.
 
-    python -m Orchestrator.evaluation.run_judge --judge-set <folder> --model <model folder> \
+The score of an item is p_yes: how likely the model thinks the item helps answer the
+question. score_judge.py then compares these scores with the labels. Running again with the
+same --output continues where it stopped, and --reuse copies scores from an earlier run of
+the same model and prompt.
+
+    python -m Orchestrator.evaluation.run_judge --judge-set <folder> --model <model folder> \\
         --output <run folder> [--device cuda:0] [--limit 5] [--reuse <earlier run> ...]
-
-Writes scores.jsonl (one line per question, p_yes for each "modality:item_id") and protocol.json.
-Running again with the same --output picks up where it stopped. --reuse copies scores from earlier
-runs of the same model and prompt, which saves time after the judge set is rebuilt.
 """
 
 import argparse

@@ -1,4 +1,10 @@
-"""Evaluate BGE cells on v2 labels and saved Stage 1 Top-5 tables."""
+"""Score a cell model on Val or Test, using the tables a saved Stage 1 run found.
+
+Without --checkpoint it scores pretrained BGE-M3; with it, a trained model.
+
+    python -m table_retrieval.experiments.evaluate_cells --checkpoint results/stage2_bge/train \\
+        --stage1-run results/stage1/val_reranked/reranked.run
+"""
 import argparse
 import hashlib
 import json

@@ -1,15 +1,9 @@
-"""Write figure or table labels that match the revised SciDis questions.
+"""Write figure or table labels that match the revised SciDis question ids.
 
-The revised questions (SciDis_Queries_Revised/{Split}_Figure.json, {Split}_Table.json)
-have ids like F_14 or T_2001, but that folder has no figure or table labels. The
-original labels (figureGen/figure_query_output, tableGen/table_query_output_v2) use
-14 or 2001. Only the wording of the questions changed, so the labels still apply
-once the prefix is added.
-
-The script checks that every label belongs to a revised question and every question
-has labels, writes {Split}_<Modality>_qrels.tsv with the prefix to a new folder, and
-records the SHA-256 of every input and output in manifest.json. It never overwrites
-a folder.
+The revised questions use ids like F_14 or T_2001, while the original label files use 14 or
+2001. Only the wording of the questions changed, so this copies the original labels with the
+prefix added. It checks that every label belongs to a question and every question has labels,
+records file checksums in manifest.json, and never overwrites a folder.
 
     python -m figure_retrieval.prepare_labels --output_dir ~/scidis_revised/figure
     python -m figure_retrieval.prepare_labels --modality table --output_dir ~/scidis_revised/table

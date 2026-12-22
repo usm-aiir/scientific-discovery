@@ -1,4 +1,12 @@
-"""Check how well a saved router chooses tables, figures and text."""
+"""Score a saved router: how often it picks an acceptable route, and how many sources it searches.
+
+With --cutoff it scores the sources the live system would search. With --choose-cutoff
+(Val only) it tries several cutoffs and picks the highest one that still covers 95% of
+the questions.
+
+    python -m router.routing.evaluate --split Val --data-file router/data/v2/Val.json \\
+        --checkpoint router/model/modernbert_v2 --cutoff 0.02
+"""
 
 import argparse
 import json

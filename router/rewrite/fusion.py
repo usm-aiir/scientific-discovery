@@ -1,8 +1,8 @@
-"""Reciprocal rank fusion (Cormack, Clarke and Buettcher, SIGIR 2009).
+"""Merge several ranked lists into one with reciprocal rank fusion (RRF).
 
-Scores from different queries are not comparable, ranks are: an item scores
-sum(w / (k + rank)) over the ranked lists it appears in, w being the list's weight.
-k = 60 is the paper's value.
+Scores from different queries can't be compared, but ranks can: an item gets
+w / (60 + rank) from each list it appears in (w is that list's weight), and items are sorted
+by the sum. 60 is the value from the original paper (Cormack et al., SIGIR 2009).
 """
 
 RRF_K = 60

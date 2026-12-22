@@ -1,8 +1,9 @@
-"""Table retrieval for one question: Stage 1 finds tables, Stage 2 picks cells from them.
+"""Table search for one question: Stage 1 finds the tables, Stage 2 picks the best cells in them.
+
+EvidencePipeline loads both stages once; the router uses it. settings.json says which saved
+models to load and how many tables and cells to return.
 
     python -m table_retrieval.search "which model has the best F1 on SQuAD?"
-
-settings.json says which saved models to load and how many tables and cells to return.
 """
 import argparse
 from datetime import datetime, timezone

@@ -1,4 +1,8 @@
-"""Load v2 questions and source cell labels, and prepare explicit training negatives."""
+"""Load the data for the cell experiments: questions, cell labels, saved Stage 1 tables, and training pairs.
+
+In a training pair each relevant cell is matched with negative cells taken from tables the
+labels mark as not relevant for that question.
+"""
 from collections import defaultdict
 import csv
 from functools import lru_cache

@@ -1,10 +1,11 @@
-"""Write an answer from the kept evidence, citing it as [E1], [E2], ...
+"""Write an answer to each question from the evidence the Orchestrator kept, citing it as [E1], [E2], ...
+
+Each input line is a select_evidence result. The model sees the question and every kept
+item (figures as images, with their caption and the sentences that mention them) and is
+told to answer from those items only. Any citation that points to no kept item is listed
+under bad_citations.
 
     python -m generation.generate_answer --input selected.jsonl --model <model folder> --output answers.jsonl
-
-Each input line is a select_evidence result. The model sees the question and every kept item
-(figures as images with their caption and the sentences that mention them) and answers from
-those items only. Citations that point to no kept item are listed under bad_citations.
 """
 
 import argparse

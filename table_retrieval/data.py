@@ -1,4 +1,6 @@
-"""Shared helpers: dataset paths, ids, JSON and TREC files, devices, and the Candidate record."""
+"""Shared helpers for table retrieval: dataset paths, ids, JSON and run files, devices,
+and the Candidate record that carries a table from Stage 1 to Stage 2.
+"""
 
 from collections import defaultdict
 from dataclasses import dataclass, asdict

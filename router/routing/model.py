@@ -1,6 +1,7 @@
-"""The router model: a ModernBERT classifier over the seven routes.
+"""The router model: ModernBERT reads the question and gives a probability to each of the seven routes.
 
-Create, load, train and score it here; ModernBERTRouter (at the end) is what search.py uses.
+This file creates, loads, trains and scores the model. ModernBERTRouter, at the end, is
+what search.py uses to route a live question.
 """
 
 import json

@@ -1,4 +1,11 @@
-"""Train ModernBERT to choose the information types needed for a question."""
+"""Train the router to pick which sources (table, figure, text) a question needs.
+
+It starts from pretrained ModernBERT and keeps the epoch with the best Val routing
+accuracy. A question counts as correctly routed when the chosen route is any of its
+acceptable routes. The model goes to router/model/run_<time>, the scores to router/results/.
+
+    python -m router.routing.train --train-file router/data/v2/Train.json --val-file router/data/v2/Val.json --seed 42
+"""
 
 import argparse
 import importlib.metadata

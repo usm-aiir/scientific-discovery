@@ -1,9 +1,10 @@
-"""Write a CSV of unlabeled items from other papers, to check by hand.
+"""Pick unlabeled items from other papers and write them to a CSV, to check by hand.
+
+score_judge.py's "+other-paper" view assumes these items are not relevant. Fill the
+relevant column with 1 or 0 (for figures, open image_path); the share of 1s shows how
+often that assumption is wrong.
 
     python -m Orchestrator.evaluation.sample_ungraded --judge-set <folder> --output <file.csv> [--per-modality 20]
-
-score_judge's "+other-paper" view counts these items as not relevant. Fill the relevant column
-with 1 or 0 (for figures, open image_path). The share of 1s shows how often that is wrong.
 """
 
 import argparse

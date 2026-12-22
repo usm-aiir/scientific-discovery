@@ -1,30 +1,22 @@
-"""Does reformulating the question find better items? Replay saved reformulations per source.
+"""Does rewriting or splitting the question find better items? Score the saved reformulations.
+
+Each question is searched in the sources that hold its answer, with the router skipped so
+only the queries change. Six ways of searching ("arms") are compared:
+
+  original         the question as asked (what the system does today)
+  rewrite          Gemma's rewrite instead of the question
+  tagged_equal     the question plus the sub-questions meant for this source, equal weights
+  tagged_anchored  the same, but the question counts as much as all sub-questions together
+  all_equal        the question plus every sub-question, equal weights
+  all_anchored     the same, anchored weights
+
+The lists of one arm are merged with reciprocal rank fusion (fusion.py). For tables, the
+merged top 10 is reranked with the original question. Each arm is compared with original
+question by question (nDCG@5/@10, recall@5/@10, MRR@10, bootstrap confidence intervals).
+The success rule is written to protocol.json before any search runs.
 
     python -m router.rewrite.evaluate router/results/reformulation_val_<time> --device cuda:1
     python -m router.rewrite.evaluate router/results/reformulation_val_<time> --sources table text --limit 20
-
-Each question is searched in every source that holds its answer: Table questions in
-table, Paragraph questions in text, Figure questions in figure, Mixed questions in all
-three. The router is bypassed so only the queries change. Six arms per source:
-
-  original         the question (what the pipeline does today)
-  rewrite          the checked rewrite instead of the question
-  tagged_equal     the question + the sub-questions tagged with this source, RRF with equal weights
-  tagged_anchored  the same queries, the question weighing as much as all sub-questions together
-  all_equal        the question + every sub-question whatever its tag, equal weights
-  all_anchored     the same queries, anchored weights
-
-Text and figure fuse 100-deep rankings. Table fuses the 10 first-stage candidates of
-each query, keeps the best 10 and reranks them with the fine-tuned reranker, which
-always reads the original question (the reranker is the precise stage; sub-questions
-only widen the candidate pool, after Yin et al. 2026, arXiv:2606.08577).
-
-Metrics per question and source: nDCG@5 and nDCG@10 with graded linear gains and the
-ideal from all judged items (as text_retrieval), binary nDCG@5 (as table_retrieval),
-recall@5/@10 and MRR@10 at grade >= 1. Questions without a relevant item for a source
-are left out of that source. Differences against original are paired per question,
-with 2000 bootstrap resamples (seed 42). The success rule is fixed in protocol.json
-before any search runs.
 """
 
 import argparse

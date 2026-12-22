@@ -1,21 +1,15 @@
-"""Turn one question into the search queries each source should run.
+"""Turn one question into the search queries each source should run, using Gemma.
 
-Two modes, both asked of a local chat model (llm.ChatModel):
+Two modes:
+  rewrite    one cleaner query that replaces the question.
+  decompose  the question split into sub-questions, each tagged with the source most likely
+             to hold its answer (table, figure or text). The original question is still
+             searched; sub-questions only add results. A simple question should come back
+             unchanged.
 
-  rewrite    one cleaner query that replaces the question (Rewrite-Retrieve-Read style).
-  decompose  self-contained sub-questions, each tagged with the source most likely to hold
-             its answer (table, figure or text). The original question is always kept and
-             searched too; sub-questions only add candidates, which are fused by rank
-             (fusion.py). Decomposition helps multi-part questions at the cost of diluting
-             single-intent ones (Yin et al. 2026, arXiv:2606.08577), so a single-intent
-             question should come back unchanged.
-
-Every model answer is checked before use: valid JSON in the expected shape, no number that
-is not in the question, and every name, symbol, number, quoted phrase and negation of the
-question still present (in the rewrite, or in at least one sub-question). A failed check
-falls back to the original question and is recorded, never silently repaired.
-
-The few-shot examples are written from Train questions only.
+Gemma's reply is checked before use: it must be valid JSON, add no new numbers, and keep
+every name, number, symbol, quoted phrase and "not" of the question. If a check fails we use
+the original question and record why. The example questions in the prompts come from Train only.
 """
 
 import json

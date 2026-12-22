@@ -1,15 +1,14 @@
-"""
-Live figure search: one question in, ranked whole figures out. The router uses this.
+"""Live figure search: one question in, ranked whole figures out. The router uses this.
 
-A corpus scan (evaluate/scan.py --save_embeddings) saves every image's ColQwen
-vectors once. "build" turns them into an 8-bit index that fits on one GPU; search
-then scores every image exactly (MaxSim) for each new question without reading
-any image again.
+Opening every image for each question would be far too slow, so a corpus scan
+(evaluate/scan.py --save_embeddings) saves every image's vectors once. "build" packs them
+into an 8-bit index small enough for one GPU; each new question is then scored against
+every image without opening any image file.
 
-    # once, after the scan: bf16 vectors -> 8-bit index (about half the size)
+    # once, after the scan
     python -m figure_retrieval.search build --vectors <scan vectors> --output <new index folder>
 
-    # search from Python
+    # from Python
     searcher = FigureSearcher(index_dir, device="cuda:1")
     searcher.search("How does ...?", top_k=5)
 

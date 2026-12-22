@@ -1,21 +1,14 @@
-"""Run Val questions through the router and every source, end to end, and check the results.
+"""Run a few Val questions through the whole system and check that the pieces work together.
 
-    python -m router.check_integration                 # 3 questions per question set
+For the first N questions of each Val set (Table, Figure, Paragraph, Mixed) it searches
+exactly as a user would, then checks that the package follows the shared format
+(contract.py), whether the router picked the sources that hold the answer, and how well
+each searched source did against the labels (labels.py). A source that cannot run (for
+example a missing index) is reported, not counted as a failure. Every package and a
+summary go to a new results folder. This is a check, not a benchmark.
+
+    python -m router.check_integration                 # 3 questions per set
     python -m router.check_integration --count 25      # a larger sample
-
-For the first N questions of each revised Val set (Table, Figure, Paragraph, Mixed; chosen
-before any model runs) this calls RoutedSearch.search exactly as a user would and checks:
-
-  - the package follows the shared format (contract.py), every source result included;
-  - which sources the router chose, and whether they include the ones holding the answer;
-  - for each answering source that was searched: status, and recall@k / nDCG@5 of the
-    returned items against the labels (labels.py).
-
-A source whose search is unavailable (for example the figure index is not built) is
-reported as such, not counted as a failure of the others. Writes a new results folder
-with every package (packages.jsonl) and summary.json; the run passes when every package
-is valid and every searched source completed. Val only; this checks that the pieces work
-together, it is not a benchmark.
 """
 
 import argparse

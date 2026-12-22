@@ -1,4 +1,9 @@
-"""Read routing data and describe the table, figure and text route choices."""
+"""Routes and routing data: the seven routes, reading the question files, and the routing scores.
+
+A route is the set of sources to search: one, two or all three of table, figure and text.
+A question can have several acceptable routes. select_route() turns the model's route
+probabilities into the sources to search, using the cutoff in router/settings.json.
+"""
 
 import hashlib
 import json

@@ -1,19 +1,19 @@
-"""The retrieval package: what RoutedSearch returns and Orchestrator/ reads.
+"""The format of a retrieval package: what RoutedSearch returns and the Orchestrator reads.
 
-A package holds the question, the routing decision and one result per searched
-source. Each result lists ranked items in one shared shape:
+A package holds the question, the router's choice and one result per searched source.
+Every result lists its ranked items in the same shape:
 
-    {"item_id": "2503.02283_4",   # the id that source's qrels use
+    {"item_id": "2503.02283_4",   # the id that source's labels use
      "modality": "table",         # table, figure or text
      "rank": 1, "score": 0.83,
-     "content": {...},            # what the source says (caption, rows, image, paragraph);
+     "content": {...},            # what the source holds (caption, rows, image, paragraph);
                                   # tables may add "columns" (full header of each column)
                                   # and "header_rows" when the paper HTML gives them
      "source": {"paper_id": "2503.02283", ...}}
 
-Table, figure and paragraph ids overlap ("2503.00002_1" can be any of them), so an
-item is identified by its modality and id together. mixed_id() gives the T_/F_ form
-the Mixed qrels use.
+A table, a figure and a paragraph can share an id ("2503.00002_1"), so an item is
+identified by its modality and id together. mixed_id() gives the T_/F_ form the Mixed
+labels use.
 """
 
 from router.routing.data import MODALITIES, ROUTES

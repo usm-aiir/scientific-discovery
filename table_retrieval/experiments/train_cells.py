@@ -1,4 +1,11 @@
-"""Train BGE on v2 cells and select by saved Stage 1 validation nDCG@5."""
+"""Fine-tune BGE-M3 to score the cells that answer a question.
+
+Each relevant cell is trained against negative cells from tables judged not relevant. After
+each epoch the model ranks the cells of the tables a saved Stage 1 run found for the Val
+questions, and the epoch with the best nDCG@5 is kept. Settings are in cell_config.json.
+
+    python -m table_retrieval.experiments.train_cells --val-stage1-run <saved Stage 1 Val run>
+"""
 import argparse
 from functools import partial
 import hashlib

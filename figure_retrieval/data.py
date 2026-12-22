@@ -1,12 +1,9 @@
-"""
-Figure data: image files, figure ids, questions, labels and run files.
+"""Figure data: reading images, figure ids, questions, labels and run files.
 
-Ids
-  An image file's id is its file name without the extension:
-    2504.02634_2      a whole figure (paper 2504.02634, figure 2)
-    2505.02816_10_a   one panel of figure 10
-  The labels (qrels) always name whole figures. Many figures exist on disk only
-  as panels, so a panel always counts as its whole figure (parent_figure_id).
+An image's id is its file name without the extension: 2504.02634_2 is figure 2 of paper
+2504.02634, and 2505.02816_10_a is panel (a) of figure 10. The labels always name whole
+figures, and many figures exist on disk only as panels, so a panel always counts as its
+whole figure (parent_figure_id).
 """
 
 import csv

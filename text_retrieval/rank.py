@@ -1,11 +1,9 @@
-"""
-Full ranking: every question is searched against the whole corpus (about 3.4M
-paragraphs or 509K figures), and the scores of a run file.
+"""Search every question against the whole corpus, and score the results.
 
-The model turns each question and each document into one vector; the score is
-their cosine similarity. Corpus vectors are encoded once per model and saved in
-chunks (the "vector cache"), so a stopped run continues where it was and later
-runs, including the live search (search.py), never encode the corpus again.
+The model turns each question and each document (about 3.4M paragraphs or 509K figures)
+into a vector, and the score is how close the two are (cosine similarity). Corpus vectors
+are computed once per model and saved in chunks (the "vector cache"), so a stopped run
+continues where it was and the live search (search.py) never computes them again.
 """
 
 import json

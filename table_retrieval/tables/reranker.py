@@ -1,4 +1,8 @@
-"""Score the fused Top-10 tables with the fine-tuned BGE cross-encoder."""
+"""The table reranker: reorders the top 10 tables by reading the question and each table together.
+
+Reading both together is slower but more precise than the first search, which is why it only
+sees the top 10. It is BGE-reranker fine-tuned on our table questions (model/reranker).
+"""
 from pathlib import Path
 
 from table_retrieval.data import resolve_device

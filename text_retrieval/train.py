@@ -1,11 +1,9 @@
-"""
-Fine-tuning the Sentence-BERT model on our training questions.
+"""Fine-tune the Sentence-BERT model on our training questions.
 
-Training examples are (question, better document, worse document) triplets from the
-graded labels. The loss (MultipleNegativesRankingLoss) asks each question to be closer
-to its better document than to the worse one and to every other document in the batch.
-Validation ranks each Val question against a fixed pool, and the checkpoint with the
-best Val nDCG@10 is kept. The recipe follows our earlier ARQMath training script.
+Training examples are (question, better document, worse document) triplets built from the
+graded labels; the model learns to put each question closer to its better document than to
+the worse one and to the other documents in the batch. After each epoch it ranks the Val
+questions against a fixed pool of documents, and the checkpoint with the best nDCG@10 is kept.
 """
 
 import json

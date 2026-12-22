@@ -1,4 +1,10 @@
-# Scores a finished run_batch folder against the validation or test labels.
+"""Score a finished run_batch folder against the Val or Test labels.
+
+It works out which split the run used, scores the top 5 tables and top 5 cells of each
+question, and saves metrics.json in the run folder.
+
+    python -m table_retrieval.evaluate [run folder]      # default: the newest run
+"""
 import argparse
 import json
 from pathlib import Path

@@ -1,20 +1,17 @@
-"""Compare judge runs with the labels of a judge set.
+"""Compare judge runs with the labels: how many relevant items each keeps, and how many wrong ones.
 
-    python -m Orchestrator.evaluation.score_judge --judge-set <folder> --runs <run folder> [...] \
+A run folder holds scores.jsonl from run_judge.py or selected.jsonl from
+select_evidence.py --input. An item is relevant if its grade is 1 or 2. Two views:
+  graded        only items that have a label.
+  +other-paper  also unlabeled items from papers with no label for the question, counted
+                as not relevant (mostly right; sample_ungraded.py checks how often not).
+
+For each source type it reports precision, recall and the share of items kept at several
+cutoffs, including the cutoff that keeps 95% of relevant items, and for each question
+whether a relevant item was kept when there was one. It writes metrics.json in each run folder.
+
+    python -m Orchestrator.evaluation.score_judge --judge-set <folder> --runs <run folder> [...] \\
         [--keep-threshold 2.78e-06]
-
-A run folder holds scores.jsonl from run_judge or selected.jsonl from select_evidence --input.
---keep-threshold adds the cutoff in use to the fixed ones in the report.
-
-An item is relevant if its grade is 1 or 2. Two views:
-  graded        only labeled items.
-  +other-paper  also unlabeled items from papers with no label for that question, counted as
-                not relevant. Questions are written from a few papers, so this is mostly right;
-                sample_ungraded checks how often it is wrong.
-
-For each modality: average precision, and precision, recall and share kept at each cutoff and at
-the cutoff that keeps 95% of relevant items. For each question: does it keep a relevant item when
-there is one, and keep nothing when there is none. Writes metrics.json in each run folder.
 """
 
 import argparse

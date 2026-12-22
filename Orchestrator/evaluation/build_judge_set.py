@@ -1,14 +1,15 @@
-"""Search every question with the router and attach the label of each retrieved item.
+"""Build a judge set: search each question with the router and attach the label of every item found.
+
+A judge set is what we test the relevance judge on. Each line of packages.jsonl holds a
+question, everything the router found for it, and the label grade (0, 1 or 2) of each item,
+or null when no label covers that item. Running again with the same --output continues
+where it stopped.
 
     python -m Orchestrator.evaluation.build_judge_set --output <folder>
     python -m Orchestrator.evaluation.build_judge_set --split Test --types table figure paragraph --output <folder>
 
-Each line of packages.jsonl holds the question, the router's package and a grade (0, 1, 2) for
-every item, or null if the labels do not cover it (a paragraph found for a table question, for
-example). Running again with the same --output picks up where it stopped.
-
-Tune on Val, the default. Use Test only for a final check. Test has no Mixed questions here
-because their Test labels are instructor-only.
+Use Val (the default) for any tuning, and Test only for a final check. Test has no Mixed
+questions because their Test labels are not ours to use.
 """
 
 import argparse
